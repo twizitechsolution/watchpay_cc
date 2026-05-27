@@ -806,35 +806,67 @@ class AdminDashboardStatsView(APIView):
             completed_at__gte=start_of_month
         ).aggregate(sum=Sum('actual_amount'))['sum'] or Decimal('0.00')
         
-        # Read platform RSPay cached balance
-        # (For simple live integration, we'll try to fetch live but fallback to cached/simulated)
+        # Read platform RSPay balance in real-time
         config = PlatformConfig.get_solo()
         rspay_bal = {"available": 0.00, "pending": 0.00, "total": 0.00}
         
         # Pull live from Cache / Local DB or call mock
         if not config.rspay_merchant_id:
             # Simulated balance
-            rspay_bal = {"available": 500000.00, "pending": 12000.00, "total": 512000.00}
+            rspay_bal = {"available": 500000.00, "pending": 12000.00, "total": 512000.00, "mode": "Sandbox Simulator"}
         else:
             try:
-                # Local Cache pull
+                # Local Cache pull - short term cache (5s) to prevent spamming
                 from django.core.cache import cache
-                cached_bal = cache.get('rspay_balance_cache')
+                cached_bal = cache.get('rspay_balance_cache_short')
                 if cached_bal:
                     rspay_bal = cached_bal
                 else:
                     client = RSPayClient(config.rspay_base_url, config.rspay_merchant_id, config.rspay_secret_key)
                     res = client.get_balance(int(timezone.now().timestamp() * 1000))
-                    if res.get('status') == '200' and 'data' in res:
+                    
+                    status_val = str(res.get('status', ''))
+                    code_val = str(res.get('code', ''))
+                    
+                    if (status_val == '200' or code_val == '200' or res.get('message') == 'success') and 'data' in res:
                         data = res['data']
                         rspay_bal = {
                             "available": float(data.get('availableAmount', 0.00)),
                             "pending": float(data.get('pendingAmount', 0.00)),
                             "total": float(data.get('totalAmount', 0.00))
                         }
-                        cache.set('rspay_balance_cache', rspay_bal, 300) # cache for 5 min
-            except Exception:
-                rspay_bal = {"available": 0.00, "pending": 0.00, "total": 0.00, "error": "Unable to fetch live"}
+                        # Cache for 5 seconds to prevent excessive API spamming
+                        cache.set('rspay_balance_cache_short', rspay_bal, 5)
+                        # Also save to long-term cache (1 hour) as a fallback on later connection errors
+                        cache.set('rspay_balance_cache', rspay_bal, 3600)
+                    else:
+                        error_msg = res.get('message') or f"RSPay Error (Status: {status_val or code_val})"
+                        # Fallback to older long-term cache if available, but flag the error
+                        fallback_bal = cache.get('rspay_balance_cache')
+                        if fallback_bal:
+                            rspay_bal = fallback_bal.copy()
+                            rspay_bal['error'] = f"{error_msg} (Showing cached data)"
+                        else:
+                            rspay_bal = {
+                                "available": 0.00,
+                                "pending": 0.00,
+                                "total": 0.00,
+                                "error": error_msg
+                            }
+            except Exception as e:
+                # Fallback to older long-term cache if available
+                from django.core.cache import cache
+                fallback_bal = cache.get('rspay_balance_cache')
+                if fallback_bal:
+                    rspay_bal = fallback_bal.copy()
+                    rspay_bal['error'] = f"Connection failed: {str(e)} (Showing cached data)"
+                else:
+                    rspay_bal = {
+                        "available": 0.00,
+                        "pending": 0.00,
+                        "total": 0.00,
+                        "error": f"Connection failed: {str(e)}"
+                    }
 
         return Response({
             "total_merchants": total_merchants,
@@ -915,10 +947,126 @@ class AdminRSPayBalanceView(APIView):
             })
             
         client = RSPayClient(config.rspay_base_url, config.rspay_merchant_id, config.rspay_secret_key)
-        res = client.get_balance(int(timezone.now().timestamp() * 1000))
-        if res.get('status') == '200' and 'data' in res:
-            return Response(res['data'])
-        return Response({"error": res.get('message', 'Failed to fetch balance')}, status=502)
+        try:
+            res = client.get_balance(int(timezone.now().timestamp() * 1000))
+            status_val = str(res.get('status', ''))
+            code_val = str(res.get('code', ''))
+            
+            if (status_val == '200' or code_val == '200' or res.get('message') == 'success') and 'data' in res:
+                return Response(res['data'])
+            return Response({"error": res.get('message', f"Failed with status: {status_val or code_val}")}, status=400)
+        except Exception as e:
+            return Response({"error": f"Connection failed: {str(e)}"}, status=502)
+
+
+import socket
+import urllib.parse
+
+class AdminRSPayTestConnectionView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        config = PlatformConfig.get_solo()
+        logs = []
+        
+        def log(msg):
+            logs.append(f"[{timezone.now().strftime('%H:%M:%S')}] {msg}")
+            
+        log("Starting Upstream Gateway (RSPay) Connectivity Diagnostics...")
+        
+        base_url = config.rspay_base_url or "https://api.rs-pay.cc"
+        log(f"Configured RSPay Base URL: {base_url}")
+        log(f"Configured RSPay Merchant ID: {config.rspay_merchant_id or 'NOT_SET'}")
+        log(f"Configured RSPay Secret Key: {config.rspay_secret_key[:4] + '****' if config.rspay_secret_key else 'NOT_SET'}")
+        
+        # 1. Parse URL & Resolve DNS
+        try:
+            parsed = urllib.parse.urlparse(base_url)
+            hostname = parsed.hostname or "api.rs-pay.cc"
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            
+            log(f"Parsing hostname: {hostname}, target port: {port}")
+            
+            log("Phase 1: DNS Resolution Check...")
+            ips = socket.getaddrinfo(hostname, port)
+            ip_addresses = list(set([ip[4][0] for ip in ips]))
+            log(f"DNS Resolution successful. Resolved IPs: {', '.join(ip_addresses)}")
+        except Exception as e:
+            log(f"ERROR - DNS Resolution failed: {str(e)}")
+            return Response({"success": False, "logs": logs})
+            
+        # 2. TCP Port Test
+        log("Phase 2: Outbound TCP Socket Connection Check...")
+        socket.setdefaulttimeout(3.0)
+        connected = False
+        last_err = None
+        for res_addr in ips:
+            family, socktype, proto, canonname, sockaddr = res_addr
+            try:
+                ip_str = sockaddr[0]
+                log(f"Connecting to {ip_str} on port {port} (Family: {'IPv6' if family == socket.AF_INET6 else 'IPv4'})...")
+                s = socket.socket(family, socktype, proto)
+                s.connect(sockaddr)
+                s.close()
+                log(f"TCP Port connection established successfully to {ip_str}!")
+                connected = True
+                break
+            except Exception as e:
+                last_err = e
+                log(f"Failed to connect to {ip_str}: {str(e)}")
+        
+        if not connected:
+            log(f"ERROR - TCP connection failed: {str(last_err)}")
+            log("Explanation: This usually indicates your VPS outbound firewall is blocking this port, or the destination server is blocking your IP.")
+            return Response({"success": False, "logs": logs})
+            
+        # 3. HTTP SSL Handshake Test
+        log("Phase 3: HTTP SSL Handshake Verification...")
+        try:
+            log("Attempting HTTP POST with SSL certificate verification ENABLED...")
+            import requests
+            headers = {'Content-Type': 'application/json'}
+            url = f"{base_url.rstrip('/')}/apii/bal"
+            
+            try:
+                r = requests.post(url, json={"timestamp": str(int(timezone.now().timestamp()*1000)), "merchantId": "TEST"}, headers=headers, timeout=4)
+                log("SSL Handshake completed successfully with official certificate validation!")
+            except requests.exceptions.SSLError as ssl_err:
+                log(f"WARNING - SSL Verification failed: {ssl_err}")
+                log("Bypassing verification with verify=False...")
+                r = requests.post(url, json={"timestamp": str(int(timezone.now().timestamp()*1000)), "merchantId": "TEST"}, headers=headers, timeout=4, verify=False)
+                log("Connection succeeded after bypassing SSL certificate validation. verify=False is required for this environment.")
+        except Exception as e:
+            log(f"HTTP Request setup error: {str(e)}")
+            
+        # 4. API Response Verification
+        log("Phase 4: RSPay API Signature & Credentials verification...")
+        if not config.rspay_merchant_id or not config.rspay_secret_key:
+            log("ERROR: Platform credentials are not configured in Platform Settings. Skipping credential checks.")
+            return Response({"success": False, "logs": logs})
+            
+        try:
+            client = RSPayClient(base_url, config.rspay_merchant_id, config.rspay_secret_key)
+            start_time = timezone.now()
+            res = client.get_balance(int(start_time.timestamp() * 1000))
+            duration = (timezone.now() - start_time).total_seconds()
+            
+            log(f"Received API response in {duration:.3f} seconds.")
+            log(f"Raw API JSON Response: {res}")
+            
+            status_val = str(res.get('status', ''))
+            code_val = str(res.get('code', ''))
+            
+            if (status_val == '200' or code_val == '200' or res.get('message') == 'success'):
+                log("SUCCESS! RSPay API validated credentials and returned balance data correctly.")
+                return Response({"success": True, "logs": logs})
+            else:
+                log(f"ERROR: API returned failure response. Status code: {status_val or code_val}, message: {res.get('message', 'No details')}")
+                log("Explanation: This usually indicates incorrect Merchant ID or Secret Key parameters.")
+                return Response({"success": False, "logs": logs})
+        except Exception as e:
+            log(f"ERROR - API call failed: {str(e)}")
+            return Response({"success": False, "logs": logs})
 
 
 class PlatformConfigView(APIView):

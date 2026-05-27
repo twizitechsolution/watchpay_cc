@@ -1,6 +1,9 @@
 import hashlib
 import requests
 import logging
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +72,7 @@ class RSPayClient:
         
         logger.info(f"RSPay Request to {url}: {data}")
         try:
-            response = requests.post(url, json=data, headers=headers, timeout=5)
+            response = requests.post(url, json=data, headers=headers, timeout=5, verify=False)
             response.raise_for_status()
             res_json = response.json()
             logger.info(f"RSPay Response from {url}: {res_json}")

@@ -10,7 +10,7 @@ from .views import (
     MerchantCredentialsRegenerateView,
     AdminDashboardStatsView, MerchantViewSet,
     AdminDepositsListView, AdminWithdrawalsListView,
-    AdminRSPayBalanceView, PlatformConfigView,
+    AdminRSPayBalanceView, AdminRSPayTestConnectionView, PlatformConfigView,
     mock_rspay_create_deposit, mock_rspay_create_payout,
     mock_rspay_balance, mock_cashier_page,
     mock_rspay_query_deposit, mock_rspay_query_payout
@@ -44,6 +44,7 @@ urlpatterns = [
     path('admin-api/transactions/deposits/', AdminDepositsListView.as_view(), name='admin-all-deposits'),
     path('admin-api/transactions/withdrawals/', AdminWithdrawalsListView.as_view(), name='admin-all-withdrawals'),
     path('admin-api/rspay/balance', AdminRSPayBalanceView.as_view(), name='admin-rspay-balance'),
+    path('admin-api/rspay/test-connection', AdminRSPayTestConnectionView.as_view(), name='admin-rspay-test-connection'),
     path('admin-api/platform-config/', PlatformConfigView.as_view(), name='admin-platform-config'),
     
     # Register Merchant ViewSet CRUD patterns
