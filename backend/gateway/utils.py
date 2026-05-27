@@ -70,9 +70,30 @@ class RSPayClient:
             'Content-Type': 'application/json'
         }
         
-        logger.info(f"RSPay Request to {url}: {data}")
+        # Parse host and dynamically resolve to IPv4 address (bypassing potentially broken IPv6 routing on VPS hosts)
+        target_url = url
         try:
-            response = requests.post(url, json=data, headers=headers, timeout=5, verify=False)
+            import urllib.parse
+            import socket
+            parsed = urllib.parse.urlparse(url)
+            hostname = parsed.hostname
+            # Only resolve if it's a domain name and not already an IP address
+            if hostname and not hostname.replace('.', '').isdigit():
+                # Force resolving to IPv4 family
+                addr_info = socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme == "https" else 80), socket.AF_INET)
+                if addr_info:
+                    ipv4_addr = addr_info[0][4][0]
+                    port_str = f":{parsed.port}" if parsed.port else ""
+                    target_url = f"{parsed.scheme}://{ipv4_addr}{port_str}{parsed.path}"
+                    headers['Host'] = hostname
+                    logger.info(f"Dynamically resolved {hostname} to IPv4: {ipv4_addr} (bypassed IPv6 virtual routing)")
+        except Exception as resolve_err:
+            logger.warning(f"Failed IPv4 dynamic DNS resolution: {resolve_err}. Using standard URL.")
+            target_url = url
+            
+        logger.info(f"RSPay Request to {target_url} (Host: {headers.get('Host', 'default')}): {data}")
+        try:
+            response = requests.post(target_url, json=data, headers=headers, timeout=5, verify=False)
             response.raise_for_status()
             res_json = response.json()
             logger.info(f"RSPay Response from {url}: {res_json}")
