@@ -1,0 +1,33 @@
+# Python / Django
+__pycache__/
+*.py[cod]
+*$py.class
+*.sqlite3
+db.sqlite3
+/venv/
+.venv/
+ENV/
+env/
+/backend/staticfiles/
+.env
+
+# Node / Frontend
+node_modules/
+/frontend/node_modules/
+/frontend/dist/
+dist/
+.DS_Store
+Thumbs.db
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.eslintcache
+
+# IDEs
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp

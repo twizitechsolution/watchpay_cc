@@ -1,0 +1,92 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: paynex_postgres
+    restart: always
+    environment:
+      POSTGRES_DB: paynex_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: paynex_redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: paynex_backend
+    restart: always
+    command: sh -c "python manage.py migrate && python manage.py shell -c \"from django.contrib.auth.models import User; User.objects.filter(username='admin').exists() or User.objects.create_superuser('admin', 'admin@paynex.com', 'admin')\" && gunicorn paynex.wsgi:application --bind 0.0.0.0:8000 --workers 3"
+    volumes:
+      - ./backend:/app
+    environment:
+      - SECRET_KEY=django-insecure-paynex-production-vault-key-change-me
+      - DEBUG=True
+      - ALLOWED_HOSTS=*
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/paynex_db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: paynex_celery_worker
+    restart: always
+    command: celery -A paynex worker --loglevel=info
+    volumes:
+      - ./backend:/app
+    environment:
+      - SECRET_KEY=django-insecure-paynex-production-vault-key-change-me
+      - DEBUG=True
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/paynex_db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: paynex_celery_beat
+    restart: always
+    command: celery -A paynex beat --loglevel=info
+    volumes:
+      - ./backend:/app
+    environment:
+      - SECRET_KEY=django-insecure-paynex-production-vault-key-change-me
+      - DEBUG=True
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/paynex_db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      - redis
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: paynex_frontend
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:

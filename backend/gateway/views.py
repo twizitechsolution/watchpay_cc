@@ -1,0 +1,1286 @@
+import uuid
+import logging
+from decimal import Decimal
+from django.utils import timezone
+from django.db import transaction
+from django.db.models import Sum, Q, F
+from django.contrib.auth import authenticate
+from django.contrib.auth.models import User
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import render, get_object_or_404
+from django.views.decorators.csrf import csrf_exempt
+
+from rest_framework import status, viewsets, generics
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
+from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .models import PlatformConfig, Merchant, DepositOrder, WithdrawalOrder, WebhookLog
+from .serializers import (
+    PlatformConfigSerializer, MerchantSerializer, 
+    DepositOrderSerializer, WithdrawalOrderSerializer, WebhookLogSerializer
+)
+from .utils import generate_signature, RSPayClient
+from .authentication import MerchantAPIAuthentication
+
+logger = logging.getLogger(__name__)
+
+
+# =====================================================================
+# SIGNATURE VERIFICATION DECORATOR/HELPER
+# =====================================================================
+def verify_request_signature(data: dict, secret_key: str) -> bool:
+    """
+    Checks if the 'sign' parameter in the request data matches the calculated signature.
+    """
+    received_sign = data.get('sign')
+    if not received_sign:
+        return False
+    calculated_sign = generate_signature(data, secret_key)
+    return received_sign == calculated_sign
+
+
+# =====================================================================
+# 1. PUBLIC MERCHANT APIS (Protected by custom API Authentication)
+# =====================================================================
+
+class PublicDepositCreateView(APIView):
+    authentication_classes = [MerchantAPIAuthentication]
+    permission_classes = [AllowAny] # Authenticated via Custom Auth, not token
+
+    def post(self, request):
+        merchant = request.auth # Attached by MerchantAPIAuthentication
+        data = request.data
+        
+        # 1. Verify Signature
+        if not verify_request_signature(data, merchant.api_secret):
+            return Response({
+                "status": "0",
+                "message": "requests not correct, not correct sign"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        merchant_order_id = data.get('merchant_order_id')
+        amount_str = data.get('amount')
+        user_name = data.get('user_name')
+        notify_url = data.get('notify_url', merchant.notify_url)
+        redirect_url = data.get('redirect_url', merchant.redirect_url)
+        ext = data.get('ext', '')
+        currency = data.get('currency', 'INR')
+        
+        if not all([merchant_order_id, amount_str, user_name, notify_url]):
+            return Response({
+                "status": "0",
+                "message": "requests not correct"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        try:
+            amount = Decimal(str(amount_str))
+            if amount <= 0:
+                raise ValueError()
+        except Exception:
+            return Response({
+                "status": "0",
+                "message": "requests amount range is not correct"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        # 2. Check Idempotency (Duplicate Order ID)
+        if DepositOrder.objects.filter(merchant=merchant, merchant_order_id=merchant_order_id).exists():
+            return Response({
+                "status": "0",
+                "message": "merchantOrderId repeated error"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Create unique platform ID
+        platform_order_id = f"PAYNEX_D{uuid.uuid4().hex[:12].upper()}"
+        
+        # Determine RSPay endpoint details
+        config = PlatformConfig.get_solo()
+        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
+        
+        # If running locally or platform is unconfigured, auto-switch to local mock
+        if not config.rspay_merchant_id or not config.rspay_secret_key:
+            # Point to local server's mock endpoint
+            host = request.get_host()
+            rspay_base = f"http://{host}/mock/rspay"
+            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
+        else:
+            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
+            
+        # 3. Call Upstream RSPay (or local mock simulator)
+        # Note: We pass OUR platform_order_id as the merchantOrderId for RSPay to ensure platform-wide uniqueness
+        rspay_notify = f"http://{request.get_host()}/webhook/rspay/deposit/"
+        
+        # Handle custom redirect to merchant redirect url or standard
+        rspay_redirect = redirect_url if redirect_url else "http://127.0.0.1"
+        
+        rspay_res = rspay_client.create_deposit_order(
+            amount=amount,
+            merchant_order_id=platform_order_id,
+            notify_url=rspay_notify,
+            userName=user_name,
+            redirect_url=rspay_redirect,
+            ext=ext,
+            currency=currency
+        )
+        
+        if rspay_res.get('status') == '200' and 'data' in rspay_res:
+            res_data = rspay_res['data']
+            rspay_order_id = res_data.get('orderId')
+            pay_url = res_data.get('payUrl')
+            
+            # Create local order
+            order = DepositOrder.objects.create(
+                merchant=merchant,
+                merchant_order_id=merchant_order_id,
+                platform_order_id=platform_order_id,
+                rspay_order_id=rspay_order_id,
+                amount=amount,
+                currency=currency,
+                status='PENDING',
+                pay_url=pay_url,
+                ext=ext,
+                user_name=user_name,
+                notify_url=notify_url
+            )
+            
+            return Response({
+                "order_id": order.platform_order_id,
+                "pay_url": order.pay_url,
+                "amount": float(order.amount),
+                "status": order.status
+            }, status=status.HTTP_201_CREATED)
+        else:
+            msg = rspay_res.get('message', 'create order error')
+            return Response({
+                "status": "0",
+                "message": f"Upstream error: {msg}"
+            }, status=status.HTTP_502_BAD_GATEWAY)
+
+
+class PublicPayoutCreateView(APIView):
+    authentication_classes = [MerchantAPIAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        merchant = request.auth
+        data = request.data
+        
+        # 1. Verify Signature
+        if not verify_request_signature(data, merchant.api_secret):
+            return Response({
+                "status": "0",
+                "message": "requests not correct, not correct sign"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        merchant_order_id = data.get('merchant_order_id')
+        amount_str = data.get('amount')
+        account_name = data.get('account_name')
+        account_number = data.get('account_number')
+        ifsc_code = data.get('ifsc_code')
+        notify_url = data.get('notify_url', merchant.notify_url)
+        ext = data.get('ext', '')
+        currency = data.get('currency', 'INR')
+        
+        if not all([merchant_order_id, amount_str, account_name, account_number, ifsc_code, notify_url]):
+            return Response({
+                "status": "0",
+                "message": "requests not correct"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        try:
+            amount = Decimal(str(amount_str))
+            if amount <= 0:
+                raise ValueError()
+        except Exception:
+            return Response({
+                "status": "0",
+                "message": "requests amount range is not correct"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        # 2. Check Idempotency (Duplicate Order ID)
+        if WithdrawalOrder.objects.filter(merchant=merchant, merchant_order_id=merchant_order_id).exists():
+            return Response({
+                "status": "0",
+                "message": "merchantOrderId repeated error"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        platform_order_id = f"PAYNEX_W{uuid.uuid4().hex[:12].upper()}"
+        
+        # 3. DB Guard: Atomic check & balance deduction
+        try:
+            with transaction.atomic():
+                # Lock merchant balance row to prevent double spending
+                locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
+                if locked_merchant.wallet_balance < amount:
+                    return Response({
+                        "status": "0",
+                        "message": "do not have enough money to pay"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                    
+                # Deduct balance and hold in pending
+                locked_merchant.wallet_balance -= amount
+                locked_merchant.pending_balance += amount
+                locked_merchant.save()
+                
+                # Create Order
+                order = WithdrawalOrder.objects.create(
+                    merchant=locked_merchant,
+                    merchant_order_id=merchant_order_id,
+                    platform_order_id=platform_order_id,
+                    amount=amount,
+                    currency=currency,
+                    account_name=account_name,
+                    account_number=account_number,
+                    ifsc_code=ifsc_code,
+                    status='PENDING',
+                    ext=ext
+                )
+        except Exception as ex:
+            logger.error(f"Payout creation transaction failed: {ex}")
+            return Response({
+                "status": "0",
+                "message": "System Error"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            
+        # 4. Call Upstream RSPay (or local mock simulator)
+        config = PlatformConfig.get_solo()
+        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
+        
+        if not config.rspay_merchant_id or not config.rspay_secret_key:
+            host = request.get_host()
+            rspay_base = f"http://{host}/mock/rspay"
+            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
+        else:
+            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
+            
+        rspay_notify = f"http://{request.get_host()}/webhook/rspay/payout/"
+        
+        rspay_res = rspay_client.create_payout_order(
+            amount=amount,
+            merchant_order_id=platform_order_id,
+            notify_url=rspay_notify,
+            accountName=account_name,
+            accountNumber=account_number,
+            ifscCode=ifsc_code,
+            ext=ext,
+            currency=currency
+        )
+        
+        if rspay_res.get('status') == '200' and 'data' in rspay_res:
+            res_data = rspay_res['data']
+            
+            # Update order details
+            order.rspay_order_id = res_data.get('orderId')
+            order.status = 'PROCESSING'  # State 2 means processing
+            order.save()
+            
+            return Response({
+                "order_id": order.platform_order_id,
+                "status": order.status,
+                "amount": float(order.amount)
+            }, status=status.HTTP_201_CREATED)
+        else:
+            # If RSPay failed immediately, release pending funds back to wallet balance
+            with transaction.atomic():
+                locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
+                locked_merchant.pending_balance -= amount
+                locked_merchant.wallet_balance += amount
+                locked_merchant.save()
+                
+                order.status = 'FAILED'
+                order.fail_reason = rspay_res.get('message', 'create order error')
+                order.save()
+                
+            return Response({
+                "status": "0",
+                "message": f"Upstream error: {order.fail_reason}"
+            }, status=status.HTTP_502_BAD_GATEWAY)
+
+
+class PublicDepositQueryView(APIView):
+    authentication_classes = [MerchantAPIAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        merchant = request.auth
+        data = request.data
+        
+        if not verify_request_signature(data, merchant.api_secret):
+            return Response({
+                "status": "0",
+                "message": "requests not correct, not correct sign"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        merchant_order_id = data.get('merchant_order_id')
+        if not merchant_order_id:
+            return Response({"status": "0", "message": "requests not correct"}, status=400)
+            
+        order = get_object_or_404(DepositOrder, merchant=merchant, merchant_order_id=merchant_order_id)
+        
+        return Response({
+            "merchant_order_id": order.merchant_order_id,
+            "platform_order_id": order.platform_order_id,
+            "amount": float(order.amount),
+            "actual_amount": float(order.actual_amount),
+            "status": order.status,
+            "utr": order.utr,
+            "ext": order.ext,
+            "completed_at": order.completed_at
+        })
+
+
+class PublicPayoutQueryView(APIView):
+    authentication_classes = [MerchantAPIAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        merchant = request.auth
+        data = request.data
+        
+        if not verify_request_signature(data, merchant.api_secret):
+            return Response({
+                "status": "0",
+                "message": "requests not correct, not correct sign"
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        merchant_order_id = data.get('merchant_order_id')
+        if not merchant_order_id:
+            return Response({"status": "0", "message": "requests not correct"}, status=400)
+            
+        order = get_object_or_404(WithdrawalOrder, merchant=merchant, merchant_order_id=merchant_order_id)
+        
+        return Response({
+            "merchant_order_id": order.merchant_order_id,
+            "platform_order_id": order.platform_order_id,
+            "amount": float(order.amount),
+            "status": order.status,
+            "utr": order.utr,
+            "fail_reason": order.fail_reason,
+            "ext": order.ext,
+            "completed_at": order.completed_at
+        })
+
+
+# =====================================================================
+# 2. UPSTREAM RSPAY WEBHOOK HANDLERS (Verify platform RSPay credentials)
+# =====================================================================
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def rspay_deposit_webhook(request):
+    """
+    Inbound webhook callback from RSPay when a deposit order succeeds or fails.
+    Path: /webhook/rspay/deposit/
+    """
+    payload = request.data
+    logger.info(f"RSPay Deposit Webhook Received: {payload}")
+    
+    # 1. Log Webhook
+    log = WebhookLog.objects.create(
+        direction='INBOUND',
+        order_type='DEPOSIT',
+        payload=payload
+    )
+    
+    # 2. Verify Upstream Signature
+    config = PlatformConfig.get_solo()
+    secret = config.rspay_secret_key or "MOCK_SECRET_KEY"
+    
+    if not verify_request_signature(payload, secret):
+        log.response_sent = "requests not correct, not correct sign"
+        log.save()
+        return Response("signature verification failed", status=status.HTTP_400_BAD_REQUEST)
+        
+    # The callback 'merchantOrderId' is our local platform_order_id
+    platform_order_id = payload.get('merchantOrderId')
+    state = int(payload.get('state', 1))
+    actual_amount = Decimal(str(payload.get('actualAmount', payload.get('amount', 0.00))))
+    utr = payload.get('utr', '')
+    
+    try:
+        # 3. Update DB atomically
+        with transaction.atomic():
+            order = DepositOrder.objects.select_for_update().get(platform_order_id=platform_order_id)
+            
+            # Prevent double crediting or duplicate processing
+            if order.status not in ('SUCCESS', 'PARTIAL'):
+                merchant = Merchant.objects.select_for_update().get(id=order.merchant.id)
+                
+                # Update status (1=SUCCESS, 2=PROCESSING, 3=FAILED, 4=PARTIAL)
+                if state in (1, 4):
+                    # Credit Merchant wallet
+                    merchant.wallet_balance += actual_amount
+                    merchant.save()
+                    
+                    order.status = 'SUCCESS' if state == 1 else 'PARTIAL'
+                elif state == 3:
+                    order.status = 'FAILED'
+                
+                order.actual_amount = actual_amount
+                order.utr = utr
+                order.completed_at = timezone.now()
+                order.rspay_callback_raw = payload
+                order.save()
+                
+                # 4. Trigger Async Callback Forwarder to Merchant
+                # For safety and easy immediate local setups, check Celery
+                try:
+                    from .tasks import forward_deposit_webhook
+                    forward_deposit_webhook.delay(order.id)
+                except Exception as task_err:
+                    logger.error(f"Failed to queue Celery task, executing sync: {task_err}")
+                    # Local fallback sync trigger in case redis isn't active
+                    from .tasks import forward_deposit_webhook_sync
+                    forward_deposit_webhook_sync(order.id)
+            
+            log.response_sent = "success"
+            log.save()
+            return Response("success")
+            
+    except DepositOrder.DoesNotExist:
+        log.response_sent = f"Order {platform_order_id} not found"
+        log.save()
+        return Response(f"Order not found", status=status.HTTP_404_NOT_FOUND)
+    except Exception as e:
+        logger.error(f"RSPay Webhook crash: {e}")
+        log.response_sent = f"System Error: {str(e)}"
+        log.save()
+        return Response("System Error", status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def rspay_payout_webhook(request):
+    """
+    Inbound webhook callback from RSPay when a payout/withdrawal succeeds or fails.
+    Path: /webhook/rspay/payout/
+    """
+    payload = request.data
+    logger.info(f"RSPay Payout Webhook Received: {payload}")
+    
+    # 1. Log Webhook
+    log = WebhookLog.objects.create(
+        direction='INBOUND',
+        order_type='WITHDRAWAL',
+        payload=payload
+    )
+    
+    # 2. Verify Upstream Signature
+    config = PlatformConfig.get_solo()
+    secret = config.rspay_secret_key or "MOCK_SECRET_KEY"
+    
+    if not verify_request_signature(payload, secret):
+        log.response_sent = "requests not correct, not correct sign"
+        log.save()
+        return Response("signature verification failed", status=status.HTTP_400_BAD_REQUEST)
+        
+    platform_order_id = payload.get('merchantOrderId')
+    state = int(payload.get('state', 1))
+    utr = payload.get('utr', '')
+    fail_reason = payload.get('failReason', 'Payout failed')
+    
+    try:
+        # 3. Update DB atomically
+        with transaction.atomic():
+            order = WithdrawalOrder.objects.select_for_update().get(platform_order_id=platform_order_id)
+            
+            # Process only if order is PENDING or PROCESSING (to prevent duplicate balance releases)
+            if order.status in ('PENDING', 'PROCESSING'):
+                merchant = Merchant.objects.select_for_update().get(id=order.merchant.id)
+                
+                # 1=SUCCESS, 2=PROCESSING, 3=FAILED
+                if state == 1:
+                    # Deduct from pending (it was already held there)
+                    merchant.pending_balance -= order.amount
+                    merchant.save()
+                    
+                    order.status = 'SUCCESS'
+                elif state == 3:
+                    # Release pending balance back to available balance
+                    merchant.pending_balance -= order.amount
+                    merchant.wallet_balance += order.amount
+                    merchant.save()
+                    
+                    order.status = 'FAILED'
+                    order.fail_reason = fail_reason
+                
+                order.utr = utr
+                order.completed_at = timezone.now()
+                order.rspay_callback_raw = payload
+                order.save()
+                
+                # 4. Trigger Async Callback Forwarder to Merchant
+                try:
+                    from .tasks import forward_payout_webhook
+                    forward_payout_webhook.delay(order.id)
+                except Exception as task_err:
+                    logger.error(f"Failed to queue Celery task, executing sync: {task_err}")
+                    from .tasks import forward_payout_webhook_sync
+                    forward_payout_webhook_sync(order.id)
+            
+            log.response_sent = "success"
+            log.save()
+            return Response("success")
+            
+    except WithdrawalOrder.DoesNotExist:
+        log.response_sent = f"Order {platform_order_id} not found"
+        log.save()
+        return Response(f"Order not found", status=status.HTTP_404_NOT_FOUND)
+    except Exception as e:
+        logger.error(f"RSPay payout webhook crash: {e}")
+        log.response_sent = f"System Error: {str(e)}"
+        log.save()
+        return Response("System Error", status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# =====================================================================
+# 3. MERCHANT DASHBOARD VIEWS (Protected by JWT Bearer token)
+# =====================================================================
+
+class MerchantLoginView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        username = request.data.get('username')
+        password = request.data.get('password')
+        
+        user = authenticate(username=username, password=password)
+        if not user:
+            return Response({"error": "Invalid credentials"}, status=401)
+            
+        # Check if superuser or staff (Super Admin Console)
+        if user.is_superuser or user.is_staff:
+            refresh = RefreshToken.for_user(user)
+            return Response({
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+                "is_admin": True
+            })
+            
+        try:
+            merchant = user.merchant_profile
+        except Merchant.DoesNotExist:
+            return Response({"error": "This account is not registered as a Merchant"}, status=403)
+            
+        if not merchant.is_active:
+            return Response({"error": "Your merchant account is deactivated"}, status=403)
+            
+        refresh = RefreshToken.for_user(user)
+        return Response({
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
+            "merchant": MerchantSerializer(merchant).data
+        })
+
+
+class MerchantDashboardSummaryView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        merchant = get_object_or_404(Merchant, user=request.user)
+        
+        today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        
+        deposits_today = DepositOrder.objects.filter(
+            merchant=merchant, 
+            status='SUCCESS', 
+            completed_at__gte=today
+        ).aggregate(sum=Sum('actual_amount'))['sum'] or Decimal('0.00')
+        
+        withdrawals_today = WithdrawalOrder.objects.filter(
+            merchant=merchant, 
+            status='SUCCESS', 
+            completed_at__gte=today
+        ).aggregate(sum=Sum('amount'))['sum'] or Decimal('0.00')
+        
+        # Calculate success rate for last 30 days
+        total_deposits_30d = DepositOrder.objects.filter(
+            merchant=merchant, 
+            created_at__gte=today - timezone.timedelta(days=30)
+        ).count()
+        
+        success_deposits_30d = DepositOrder.objects.filter(
+            merchant=merchant, 
+            status='SUCCESS', 
+            created_at__gte=today - timezone.timedelta(days=30)
+        ).count()
+        
+        success_rate = 100.0 if total_deposits_30d == 0 else round((success_deposits_30d / total_deposits_30d) * 100, 2)
+        
+        return Response({
+            "wallet_balance": float(merchant.wallet_balance),
+            "pending_balance": float(merchant.pending_balance),
+            "total_deposits_today": float(deposits_today),
+            "total_withdrawals_today": float(withdrawals_today),
+            "success_rate": success_rate
+        })
+
+
+class MerchantDepositListView(generics.ListAPIView):
+    serializer_class = DepositOrderSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        merchant = get_object_or_404(Merchant, user=self.request.user)
+        queryset = DepositOrder.objects.filter(merchant=merchant)
+        
+        status_param = self.request.query_params.get('status')
+        date_from = self.request.query_params.get('date_from')
+        date_to = self.request.query_params.get('date_to')
+        
+        if status_param:
+            queryset = queryset.filter(status=status_param)
+        if date_from:
+            queryset = queryset.filter(created_at__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(created_at__lte=date_to)
+            
+        return queryset
+
+
+class MerchantWithdrawalListView(generics.ListAPIView):
+    serializer_class = WithdrawalOrderSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        merchant = get_object_or_404(Merchant, user=self.request.user)
+        queryset = WithdrawalOrder.objects.filter(merchant=merchant)
+        
+        status_param = self.request.query_params.get('status')
+        if status_param:
+            queryset = queryset.filter(status=status_param)
+            
+        return queryset
+
+
+class MerchantWithdrawalRequestView(APIView):
+    """
+    Allows a Merchant Admin to submit a payout request (internal payout triggers public API flow)
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        merchant = get_object_or_404(Merchant, user=request.user)
+        
+        amount_val = request.data.get('amount')
+        account_name = request.data.get('account_name')
+        account_number = request.data.get('account_number')
+        ifsc_code = request.data.get('ifsc_code')
+        
+        if not all([amount_val, account_name, account_number, ifsc_code]):
+            return Response({"error": "All fields are required"}, status=400)
+            
+        try:
+            amount = Decimal(str(amount_val))
+            if amount <= 0:
+                raise ValueError()
+        except Exception:
+            return Response({"error": "Invalid amount range"}, status=400)
+            
+        # Verify merchant balance
+        if merchant.wallet_balance < amount:
+            return Response({"error": "do not have enough money to pay"}, status=400)
+            
+        # Auto-create merchant order ID
+        merchant_order_id = f"WD_{int(timezone.now().timestamp() * 1000)}"
+        platform_order_id = f"PAYNEX_W{uuid.uuid4().hex[:12].upper()}"
+        
+        # 1. DB Lock & Balance deduct
+        try:
+            with transaction.atomic():
+                locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
+                locked_merchant.wallet_balance -= amount
+                locked_merchant.pending_balance += amount
+                locked_merchant.save()
+                
+                order = WithdrawalOrder.objects.create(
+                    merchant=locked_merchant,
+                    merchant_order_id=merchant_order_id,
+                    platform_order_id=platform_order_id,
+                    amount=amount,
+                    account_name=account_name,
+                    account_number=account_number,
+                    ifsc_code=ifsc_code,
+                    status='PENDING'
+                )
+        except Exception as e:
+            return Response({"error": f"System Error: {str(e)}"}, status=500)
+            
+        # 2. Call Upstream
+        config = PlatformConfig.get_solo()
+        rspay_base = config.rspay_base_url
+        
+        if not config.rspay_merchant_id or not config.rspay_secret_key:
+            host = request.get_host()
+            rspay_base = f"http://{host}/mock/rspay"
+            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
+        else:
+            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
+            
+        rspay_notify = f"http://{request.get_host()}/webhook/rspay/payout/"
+        
+        rspay_res = rspay_client.create_payout_order(
+            amount=amount,
+            merchant_order_id=platform_order_id,
+            notify_url=rspay_notify,
+            accountName=account_name,
+            accountNumber=account_number,
+            ifscCode=ifsc_code
+        )
+        
+        if rspay_res.get('status') == '200' and 'data' in rspay_res:
+            res_data = rspay_res['data']
+            order.rspay_order_id = res_data.get('orderId')
+            order.status = 'PROCESSING'
+            order.save()
+            return Response(WithdrawalOrderSerializer(order).data, status=201)
+        else:
+            # Release balance
+            with transaction.atomic():
+                locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
+                locked_merchant.pending_balance -= amount
+                locked_merchant.wallet_balance += amount
+                locked_merchant.save()
+                
+                order.status = 'FAILED'
+                order.fail_reason = rspay_res.get('message', 'create order error')
+                order.save()
+                
+            return Response({"error": f"Upstream Payout Error: {order.fail_reason}"}, status=502)
+
+
+class MerchantCredentialsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        merchant = get_object_or_404(Merchant, user=request.user)
+        # Mask api_secret
+        secret = merchant.api_secret
+        masked_secret = secret[:4] + "*" * (len(secret) - 8) + secret[-4:] if len(secret) > 8 else "********"
+        
+        return Response({
+            "api_key": str(merchant.api_key),
+            "api_secret": masked_secret,
+            "actual_secret": secret # will reveal only on request or in a dedicated secured prompt
+        })
+
+
+class MerchantCredentialsRegenerateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        merchant = get_object_or_404(Merchant, user=request.user)
+        merchant.api_secret = uuid.uuid4().hex
+        merchant.save()
+        return Response({
+            "api_key": str(merchant.api_key),
+            "api_secret": merchant.api_secret
+        })
+
+
+# =====================================================================
+# 4. SUPER ADMIN PANEL VIEWS (Restricted to is_superuser=True)
+# =====================================================================
+
+class AdminDashboardStatsView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        start_of_month = timezone.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        
+        total_merchants = Merchant.objects.count()
+        active_merchants = Merchant.objects.filter(is_active=True).count()
+        
+        volume_today = DepositOrder.objects.filter(
+            status='SUCCESS', 
+            completed_at__gte=today
+        ).aggregate(sum=Sum('actual_amount'))['sum'] or Decimal('0.00')
+        
+        volume_month = DepositOrder.objects.filter(
+            status='SUCCESS', 
+            completed_at__gte=start_of_month
+        ).aggregate(sum=Sum('actual_amount'))['sum'] or Decimal('0.00')
+        
+        # Read platform RSPay cached balance
+        # (For simple live integration, we'll try to fetch live but fallback to cached/simulated)
+        config = PlatformConfig.get_solo()
+        rspay_bal = {"available": 0.00, "pending": 0.00, "total": 0.00}
+        
+        # Pull live from Cache / Local DB or call mock
+        if not config.rspay_merchant_id:
+            # Simulated balance
+            rspay_bal = {"available": 500000.00, "pending": 12000.00, "total": 512000.00}
+        else:
+            try:
+                # Local Cache pull
+                from django.core.cache import cache
+                cached_bal = cache.get('rspay_balance_cache')
+                if cached_bal:
+                    rspay_bal = cached_bal
+                else:
+                    client = RSPayClient(config.rspay_base_url, config.rspay_merchant_id, config.rspay_secret_key)
+                    res = client.get_balance(int(timezone.now().timestamp() * 1000))
+                    if res.get('status') == '200' and 'data' in res:
+                        data = res['data']
+                        rspay_bal = {
+                            "available": float(data.get('availableAmount', 0.00)),
+                            "pending": float(data.get('pendingAmount', 0.00)),
+                            "total": float(data.get('totalAmount', 0.00))
+                        }
+                        cache.set('rspay_balance_cache', rspay_bal, 300) # cache for 5 min
+            except Exception:
+                rspay_bal = {"available": 0.00, "pending": 0.00, "total": 0.00, "error": "Unable to fetch live"}
+
+        return Response({
+            "total_merchants": total_merchants,
+            "active_merchants": active_merchants,
+            "volume_today": float(volume_today),
+            "volume_month": float(volume_month),
+            "rspay_balance": rspay_bal
+        })
+
+
+class MerchantViewSet(viewsets.ModelViewSet):
+    """
+    CRUD viewset for managing Merchants
+    """
+    serializer_class = MerchantSerializer
+    permission_classes = [IsAdminUser]
+    queryset = Merchant.objects.all().order_by('-created_at')
+
+    def destroy(self, request, *args, **kwargs):
+        # Instead of deleting, we can deactivate to prevent cascade deletions of financial records
+        merchant = self.get_object()
+        merchant.is_active = False
+        merchant.save()
+        return Response({"message": "Merchant deactivated successfully"})
+
+
+class AdminDepositsListView(generics.ListAPIView):
+    serializer_class = DepositOrderSerializer
+    permission_classes = [IsAdminUser]
+
+    def get_queryset(self):
+        queryset = DepositOrder.objects.all()
+        merchant_id = self.request.query_params.get('merchant')
+        status_param = self.request.query_params.get('status')
+        date_from = self.request.query_params.get('date_from')
+        date_to = self.request.query_params.get('date_to')
+        
+        if merchant_id:
+            queryset = queryset.filter(merchant__id=merchant_id)
+        if status_param:
+            queryset = queryset.filter(status=status_param)
+        if date_from:
+            queryset = queryset.filter(created_at__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(created_at__lte=date_to)
+            
+        return queryset
+
+
+class AdminWithdrawalsListView(generics.ListAPIView):
+    serializer_class = WithdrawalOrderSerializer
+    permission_classes = [IsAdminUser]
+
+    def get_queryset(self):
+        queryset = WithdrawalOrder.objects.all()
+        merchant_id = self.request.query_params.get('merchant')
+        status_param = self.request.query_params.get('status')
+        
+        if merchant_id:
+            queryset = queryset.filter(merchant__id=merchant_id)
+        if status_param:
+            queryset = queryset.filter(status=status_param)
+            
+        return queryset
+
+
+class AdminRSPayBalanceView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        config = PlatformConfig.get_solo()
+        if not config.rspay_merchant_id:
+            return Response({
+                "availableAmount": 99999983.00,
+                "pendingAmount": 0.00,
+                "totalAmount": 99999983.00,
+                "mode": "Sandbox Simulator"
+            })
+            
+        client = RSPayClient(config.rspay_base_url, config.rspay_merchant_id, config.rspay_secret_key)
+        res = client.get_balance(int(timezone.now().timestamp() * 1000))
+        if res.get('status') == '200' and 'data' in res:
+            return Response(res['data'])
+        return Response({"error": res.get('message', 'Failed to fetch balance')}, status=502)
+
+
+class PlatformConfigView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        config = PlatformConfig.get_solo()
+        return Response(PlatformConfigSerializer(config).data)
+
+    def post(self, request):
+        config = PlatformConfig.get_solo()
+        serializer = PlatformConfigSerializer(config, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=400)
+
+
+# =====================================================================
+# 5. BUILT-IN RSPAY SIMULATOR & CASHIER INTERFACES (DEBUG Sandbox)
+# =====================================================================
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_create_deposit(request):
+    """
+    Simulates: POST /apii/in/createOrder
+    """
+    data = request.data
+    logger.info(f"[SIMULATOR] Deposit Request: {data}")
+    
+    merchant_id = data.get('merchantId')
+    merchant_order_id = data.get('merchantOrderId')  # This is PayNex's platform_order_id
+    amount = data.get('amount')
+    notify_url = data.get('notifyUrl')
+    userName = data.get('userName')
+    ext = data.get('ext')
+    
+    # Calculate mock checkout URL
+    host = request.get_host()
+    pay_url = f"http://{host}/mock/cashier/{merchant_order_id}/"
+    rspay_order_id = f"SIM_D{uuid.uuid4().hex[:12].upper()}"
+    
+    return Response({
+        "status": "200",
+        "message": "success",
+        "data": {
+            "merchantId": merchant_id,
+            "merchantOrderId": merchant_order_id,
+            "orderId": rspay_order_id,
+            "payUrl": pay_url,
+            "amount": float(amount),
+            "ext": ext
+        }
+    })
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_create_payout(request):
+    """
+    Simulates: POST /apii/out/createOrder
+    """
+    data = request.data
+    logger.info(f"[SIMULATOR] Payout Request: {data}")
+    
+    merchant_id = data.get('merchantId')
+    merchant_order_id = data.get('merchantOrderId')
+    amount = data.get('amount')
+    notify_url = data.get('notifyUrl')
+    ext = data.get('ext')
+    
+    rspay_order_id = f"SIM_W{uuid.uuid4().hex[:12].upper()}"
+    
+    # Asynchronously trigger payout success webhook after 3 seconds (or just return success for instant test)
+    # We can perform a local thread callback to simulate the network delay
+    def delayed_webhook():
+        import time, requests
+        time.sleep(3)
+        cb_payload = {
+            "merchantId": merchant_id,
+            "merchantOrderId": merchant_order_id, # Our platform_order_id
+            "orderId": rspay_order_id,
+            "amount": float(amount),
+            "paymentCurrency": "INR",
+            "ext": ext,
+            "state": 1, # Success
+            "utr": f"30{uuid.uuid4().hex[:10].upper()}"
+        }
+        # Sign it using MOCK_SECRET_KEY
+        cb_payload['sign'] = generate_signature(cb_payload, "MOCK_SECRET_KEY")
+        try:
+            requests.post(notify_url, json=cb_payload, timeout=5)
+            logger.info("[SIMULATOR] Simulated payout webhook executed successfully")
+        except Exception as e:
+            logger.error(f"[SIMULATOR] Simulated payout callback failure: {e}")
+
+    import threading
+    threading.Thread(target=delayed_webhook).start()
+
+    return Response({
+        "status": "200",
+        "message": "success",
+        "data": {
+            "state": 2, # Processing
+            "failReason": None,
+            "merchantId": merchant_id,
+            "merchantOrderId": merchant_order_id,
+            "orderId": rspay_order_id,
+            "amount": float(amount),
+            "ext": ext
+        }
+    })
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_balance(request):
+    """
+    Simulates: POST /apii/bal
+    """
+    return Response({
+        "status": "200",
+        "message": "success",
+        "data": {
+            "availableAmount": 8847290.50,
+            "pendingAmount": 1420.00,
+            "totalAmount": 8848710.50
+        }
+    })
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_query_deposit(request):
+    """
+    Simulates: POST /apii/in/queryOrder
+    """
+    mch_order = request.data.get('merchantOrderId')
+    return Response({
+        "status": "200",
+        "message": "success",
+        "data": {
+            "state": 1,
+            "merchantOrderId": mch_order,
+            "orderId": f"SIM_D{uuid.uuid4().hex[:12].upper()}",
+            "amount": 100.00,
+            "factAmount": 100.00,
+            "utr": "304422678954"
+        }
+    })
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_query_payout(request):
+    """
+    Simulates: POST /apii/out/queryOrder
+    """
+    mch_order = request.data.get('merchantOrderId')
+    return Response({
+        "status": "200",
+        "message": "success",
+        "data": {
+            "state": 1,
+            "merchantOrderId": mch_order,
+            "orderId": f"SIM_W{uuid.uuid4().hex[:12].upper()}",
+            "amount": 100.00
+        }
+    })
+
+
+def mock_cashier_page(request, platform_order_id):
+    """
+    GET /mock/cashier/<platform_order_id>/
+    Renders a stunning HTML mock checkout cashier page using TailwindCSS directly.
+    """
+    # Fetch the pending deposit order from the platform DB
+    order = get_object_or_404(DepositOrder, platform_order_id=platform_order_id)
+    
+    if request.method == 'POST':
+        # User entered 12-digit UTR and clicked complete
+        utr = request.POST.get('utr', '304422678954')
+        actual_amount = Decimal(request.POST.get('actual_amount', str(order.amount)))
+        
+        # Trigger webhook locally simulating RSPay's callback
+        config = PlatformConfig.get_solo()
+        secret = config.rspay_secret_key or "MOCK_SECRET_KEY"
+        merchant_id = config.rspay_merchant_id or "MOCK_GATEWAY"
+        
+        cb_payload = {
+            "merchantId": merchant_id,
+            "merchantOrderId": platform_order_id, # Our unique ID
+            "orderId": order.rspay_order_id or f"SIM_D{uuid.uuid4().hex[:12].upper()}",
+            "state": 1, # Success
+            "amount": float(order.amount),
+            "actualAmount": float(actual_amount),
+            "paymentCurrency": order.currency,
+            "ext": order.ext or '',
+            "utr": utr
+        }
+        
+        # Sign payload using Platform Key
+        cb_payload['sign'] = generate_signature(cb_payload, secret)
+        
+        # Execute POST webhook locally
+        import requests
+        webhook_url = f"http://{request.get_host()}/webhook/rspay/deposit/"
+        
+        success = False
+        try:
+            res = requests.post(webhook_url, json=cb_payload, timeout=5)
+            if res.status_code == 200:
+                success = True
+        except Exception as e:
+            logger.error(f"Failed to post cashier simulated webhook: {e}")
+            
+        # Render a success redirection page
+        redirect_to = order.notify_url # Standard default or redirectUrl
+        # Wait, the customer redirect URL in the DB is not saved directly, but we can fall back to the redirect url or notifyurl
+        if order.merchant.redirect_url:
+            redirect_to = order.merchant.redirect_url
+            
+        context = {
+            "success": success,
+            "redirect_url": redirect_to,
+            "platform_order_id": platform_order_id,
+            "amount": float(order.amount),
+            "actual_amount": float(actual_amount),
+            "utr": utr
+        }
+        return render_mock_success(context)
+        
+    # Render checkout page
+    context = {
+        "order": order,
+        "merchant_name": order.merchant.name,
+        "default_utr": f"30{uuid.uuid4().hex[:10].upper()}"
+    }
+    return render_mock_cashier(context)
+
+
+def render_mock_cashier(context):
+    html = f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>PayNex Upstream Simulator - RSPay Cashier</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+        <style>
+            body {{ font-family: 'Inter', sans-serif; }}
+        </style>
+    </head>
+    <body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl relative overflow-hidden">
+            <div class="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-orange-500 to-amber-500"></div>
+            
+            <div class="flex justify-between items-center mb-6">
+                <span class="text-xs font-semibold tracking-wider text-orange-400 uppercase bg-orange-950/50 px-2.5 py-1 rounded-full border border-orange-900/50">RSPay Sandbox</span>
+                <span class="text-xs text-slate-400">Order: {context['order'].platform_order_id}</span>
+            </div>
+            
+            <div class="text-center mb-6">
+                <p class="text-sm text-slate-400">Paying to Merchant</p>
+                <h2 class="text-xl font-bold text-slate-100">{context['merchant_name']}</h2>
+                <div class="mt-4 bg-slate-900/60 rounded-xl py-3 px-4 inline-block border border-slate-700/50">
+                    <span class="text-3xl font-extrabold text-white">{context['order'].amount:.2f}</span>
+                    <span class="text-sm font-semibold text-orange-400 ml-1">{context['order'].currency}</span>
+                </div>
+            </div>
+            
+            <form method="POST" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Simulated UTR (12-Digit Serial)</label>
+                    <input type="text" name="utr" value="{context['default_utr']}" required
+                           class="w-full bg-slate-900 border border-slate-700 rounded-xl py-3 px-4 text-white text-center font-mono text-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition" />
+                    <p class="text-[11px] text-slate-400 mt-1">Submit this 12-digit UTR to trigger an auto-callback to PayNex.</p>
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Actual Received Amount (Inbound Callback)</label>
+                    <input type="number" name="actual_amount" step="0.01" value="{context['order'].amount:.2f}" required
+                           class="w-full bg-slate-900 border border-slate-700 rounded-xl py-3 px-4 text-white text-center font-bold text-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition" />
+                    <p class="text-[11px] text-slate-400 mt-1">Allows simulating partial success cases where amounts differ.</p>
+                </div>
+                
+                <button type="submit" 
+                        class="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-orange-950/20 transform active:scale-[0.98] transition">
+                    Simulate Payment Completion
+                </button>
+            </form>
+            
+            <div class="mt-6 border-t border-slate-700/60 pt-4 flex justify-between items-center text-xs text-slate-400">
+                <span>Customer: {context['order'].user_name}</span>
+                <span>Type: UPI QR (Type 2)</span>
+            </div>
+        </div>
+    </body>
+    </html>
+    """
+    return HttpResponse(html)
+
+
+def render_mock_success(context):
+    status_label = "Payment Logged & Webhook Dispatched!" if context['success'] else "Payment Simulated, but Webhook Failed"
+    status_class = "text-green-400 bg-green-950/30 border-green-900/50" if context['success'] else "text-red-400 bg-red-950/30 border-red-900/50"
+    
+    html = f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>PayNex Upstream Simulator - Payment Success</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+        <style>
+            body {{ font-family: 'Inter', sans-serif; }}
+        </style>
+    </head>
+    <body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl text-center relative overflow-hidden">
+            <div class="absolute top-0 left-0 w-full h-1.5 bg-green-500"></div>
+            
+            <div class="w-16 h-16 bg-green-950/50 border border-green-500/30 rounded-full flex items-center justify-center mx-auto mb-4 text-green-400">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                </svg>
+            </div>
+            
+            <h2 class="text-xl font-bold text-white mb-2">Simulated Payment Success</h2>
+            <p class="text-sm text-slate-400 mb-4">Platform Order: {context['platform_order_id']}</p>
+            
+            <div class="border border-slate-700/60 rounded-xl px-4 py-3 bg-slate-900/40 text-left space-y-2 mb-6">
+                <div class="flex justify-between text-xs">
+                    <span class="text-slate-400">Amount Paid:</span>
+                    <span class="font-bold text-white">{context['actual_amount']:.2f} INR</span>
+                </div>
+                <div class="flex justify-between text-xs">
+                    <span class="text-slate-400">UTR:</span>
+                    <span class="font-mono text-amber-400">{context['utr']}</span>
+                </div>
+            </div>
+            
+            <div class="border rounded-xl px-4 py-3 text-xs font-semibold mb-6 {status_class}">
+                {status_label}
+            </div>
+            
+            <a href="{context['redirect_url']}" 
+               class="inline-block bg-slate-700 hover:bg-slate-650 text-white font-medium py-3 px-6 rounded-xl transition w-full text-center">
+                Return to Merchant Website
+            </a>
+        </div>
+    </body>
+    </html>
+    """
+    return HttpResponse(html)

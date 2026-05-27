@@ -1,0 +1,451 @@
+{
+  "info": {
+    "_postman_id": "8c42bb79-b13c-44bf-a629-d5c414995eb8",
+    "name": "PayNex Payment Gateway API Collection",
+    "description": "Postman collection detailing all REST endpoints for the PayNex Aggregator Gateway SaaS platform.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Public Merchant APIs",
+      "item": [
+        {
+          "name": "Create Deposit Order (Pay-in)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Key",
+                "value": "{{merchant_api_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Api-Secret",
+                "value": "{{merchant_api_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchant_order_id\": \"MCH_DEP_99834\",\n  \"amount\": \"150.00\",\n  \"user_name\": \"Sparsh\",\n  \"notify_url\": \"https://yourwebsite.com/api/callback/\",\n  \"redirect_url\": \"https://yourwebsite.com/payment/success\",\n  \"ext\": \"passthrough_param\",\n  \"currency\": \"INR\",\n  \"sign\": \"01dc6c13ed244e561854b861b73e2bd4964949580f3e77459cf1a7a4d89b592b\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/pay/create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pay",
+                "create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Payout / Settlement (Pay-out)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Key",
+                "value": "{{merchant_api_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Api-Secret",
+                "value": "{{merchant_api_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchant_order_id\": \"MCH_PAY_77812\",\n  \"amount\": \"100.00\",\n  \"account_name\": \"John Doe\",\n  \"account_number\": \"91827364501\",\n  \"ifsc_code\": \"HDFC0000123\",\n  \"notify_url\": \"https://yourwebsite.com/api/callback/\",\n  \"ext\": \"settlement_payment\",\n  \"currency\": \"INR\",\n  \"sign\": \"330089de5c172dee96e21def150b9209ee2ef611737e3e57bd91d633ce07e4b7\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/payout/create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payout",
+                "create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Query Deposit status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Key",
+                "value": "{{merchant_api_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Api-Secret",
+                "value": "{{merchant_api_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchant_order_id\": \"MCH_DEP_99834\",\n  \"sign\": \"4bb68426fa2de41ebb452273cbbbc0a9518b1f798c4503add8330e50a0121230\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/pay/query",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pay",
+                "query"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Query Payout status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Key",
+                "value": "{{merchant_api_key}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Api-Secret",
+                "value": "{{merchant_api_secret}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchant_order_id\": \"MCH_PAY_77812\",\n  \"sign\": \"4bb68426fa2de41ebb452273cbbbc0a9518b1f798c4503add8330e50a0121230\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/payout/query",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payout",
+                "query"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Inbound Upstream Webhooks",
+      "item": [
+        {
+          "name": "RSPay Inbound Deposit Callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"MOCK_GATEWAY\",\n  \"merchantOrderId\": \"PAYNEX_D923ABF834D9\",\n  \"orderId\": \"SIM_D487293847AB\",\n  \"state\": 1,\n  \"amount\": 150.00,\n  \"actualAmount\": 150.00,\n  \"paymentCurrency\": \"INR\",\n  \"ext\": \"passthrough\",\n  \"utr\": \"304422678954\",\n  \"sign\": \"41f2dd879124c7828462ca09802877c871157f39b79c7c108184638153b201f4\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/webhook/rspay/deposit/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "rspay",
+                "deposit",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "RSPay Inbound Payout Callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"MOCK_GATEWAY\",\n  \"merchantOrderId\": \"PAYNEX_W923ABF834D9\",\n  \"orderId\": \"SIM_W487293847AB\",\n  \"state\": 1,\n  \"amount\": 100.00,\n  \"paymentCurrency\": \"INR\",\n  \"ext\": \"payment\",\n  \"utr\": \"484873737\",\n  \"sign\": \"41f2dd879124c7828462ca09802877c871157f39b79c7c108184638153b201f4\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/webhook/rspay/payout/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "rspay",
+                "payout",
+                ""
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Merchant Portal APIs",
+      "item": [
+        {
+          "name": "Merchant JWT Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"PAYNEX_M001\",\n  \"password\": \"PayNexTempPassword123!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/merchant/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Merchant Dashboard Summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/merchant/dashboard/summary",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "dashboard",
+                "summary"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Merchant Payout Withdrawal request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"50.00\",\n  \"account_name\": \"Savings Settlement\",\n  \"account_number\": \"9876543210\",\n  \"ifsc_code\": \"HDFC0000001\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/merchant/withdraw/request",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "merchant",
+                "withdraw",
+                "request"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Super Admin Console APIs",
+      "item": [
+        {
+          "name": "Super Admin Dashboard Stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/dashboard",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "dashboard"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Merchants List (CRUD)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/merchants/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "merchants",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Platform RSPay config",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platform_name\": \"PayNex Gateway\",\n  \"support_email\": \"support@paynex.com\",\n  \"rspay_merchant_id\": \"MerchantTest01\",\n  \"rspay_secret_key\": \"7f1fce68225f4a40bcc794bd48ecc127\",\n  \"rspay_base_url\": \"https://api.rs-pay.cc\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/admin-api/platform-config/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "platform-config",
+                ""
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          ""
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "merchant_api_key",
+      "value": "YOUR_GENERATED_API_KEY",
+      "type": "string"
+    },
+    {
+      "key": "merchant_api_secret",
+      "value": "YOUR_GENERATED_API_SECRET",
+      "type": "string"
+    },
+    {
+      "key": "jwt_access_token",
+      "value": "YOUR_JWT_ACCESS_TOKEN",
+      "type": "string"
+    }
+  ]
+}

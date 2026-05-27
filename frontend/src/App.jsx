@@ -1,0 +1,2109 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  HashRouter as Router, 
+  Routes, 
+  Route, 
+  Navigate, 
+  Link, 
+  useNavigate, 
+  useLocation 
+} from 'react-router-dom';
+import { 
+  LayoutDashboard, 
+  ArrowDownLeft, 
+  ArrowUpRight, 
+  Key, 
+  BookOpen, 
+  Settings, 
+  Users, 
+  LogOut, 
+  Plus, 
+  User, 
+  Lock, 
+  CheckCircle, 
+  XCircle, 
+  AlertCircle, 
+  RefreshCw, 
+  Copy, 
+  ExternalLink,
+  ChevronRight,
+  TrendingUp,
+  Search,
+  Sliders,
+  DollarSign,
+  Activity
+} from 'lucide-react';
+import { 
+  AreaChart, 
+  Area, 
+  XAxis, 
+  YAxis, 
+  CartesianGrid, 
+  Tooltip, 
+  ResponsiveContainer 
+} from 'recharts';
+import { api } from './utils/api';
+
+// =====================================================================
+// GLOBAL TOAST NOTIFICATION UTILITY
+// =====================================================================
+let showToastGlobal = () => {};
+
+export function ToastContainer() {
+  const [toast, setToast] = useState(null);
+  
+  useEffect(() => {
+    showToastGlobal = (message, type = 'success') => {
+      setToast({ message, type });
+      setTimeout(() => setToast(null), 4000);
+    };
+  }, []);
+
+  if (!toast) return null;
+
+  const bgClass = {
+    success: 'bg-green-500 text-white shadow-green-950/20 border-green-400',
+    error: 'bg-red-500 text-white shadow-red-950/20 border-red-400',
+    info: 'bg-blue-500 text-white shadow-blue-950/20 border-blue-400',
+  }[toast.type] || 'bg-slate-800 text-white border-slate-700';
+
+  return (
+    <div className="fixed bottom-5 right-5 z-50 animate-bounce">
+      <div className={`flex items-center space-x-2.5 px-4.5 py-3 rounded-xl border shadow-xl text-sm font-medium ${bgClass}`}>
+        {toast.type === 'success' && <CheckCircle size={18} />}
+        {toast.type === 'error' && <XCircle size={18} />}
+        {toast.type === 'info' && <AlertCircle size={18} />}
+        <span>{toast.message}</span>
+      </div>
+    </div>
+  );
+}
+
+const notify = (msg, type = 'success') => showToastGlobal(msg, type);
+
+
+// =====================================================================
+// 1. PREMIUM SAAS LANDING PAGE (neon details)
+// =====================================================================
+function LandingPage() {
+  return (
+    <div className="bg-slate-950 text-white min-h-screen relative overflow-hidden flex flex-col justify-between">
+      {/* Decorative Neon Blurs */}
+      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-orange-600/10 rounded-full blur-[120px]"></div>
+      <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-indigo-600/10 rounded-full blur-[120px]"></div>
+      
+      {/* Navbar */}
+      <header className="max-w-7xl mx-auto w-full px-6 py-6 flex justify-between items-center z-10">
+        <div className="flex items-center space-x-2">
+          <div className="w-9 h-9 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-xl shadow-lg shadow-orange-500/20">P</div>
+          <span className="text-xl font-bold tracking-tight text-white font-mono">PAY<span className="text-orange-500">NEX</span></span>
+        </div>
+        <div className="flex space-x-4">
+          <Link to="/merchant/login" className="px-4.5 py-2 text-sm font-medium hover:text-orange-400 transition">Merchant Portal</Link>
+          <Link to="/admin/login" className="bg-orange-500 hover:bg-orange-600 text-white px-5 py-2 rounded-xl text-sm font-medium transition shadow-lg shadow-orange-500/10">Platform Admin</Link>
+        </div>
+      </header>
+
+      {/* Hero Section */}
+      <main className="max-w-7xl mx-auto w-full px-6 py-16 md:py-24 text-center z-10 flex-1 flex flex-col justify-center">
+        <span className="text-xs font-semibold tracking-widest text-orange-500 uppercase bg-orange-950/40 border border-orange-900/40 px-3.5 py-1.5 rounded-full inline-block mx-auto mb-6">White-Label Payment Aggregator</span>
+        <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight max-w-4xl mx-auto mb-6 leading-tight">
+          Aggregated Payments Platform for <span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text text-transparent">Scale & Speed</span>
+        </h1>
+        <p className="text-slate-400 text-base md:text-lg max-w-2xl mx-auto mb-10 leading-relaxed">
+          PayNex acts as a powerful payment aggregator sitting between upstream processors and multiple sub-merchant clients. Deploy locally, manage wallets, verify with atomic guards, and scale.
+        </p>
+        
+        <div className="flex flex-col sm:flex-row justify-center items-center space-y-4 sm:space-y-0 sm:space-x-5 mb-16">
+          <Link to="/merchant/login" className="w-full sm:w-auto bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-bold py-4 px-8 rounded-xl transition shadow-xl shadow-orange-950/20">
+            Open Merchant Portal
+          </Link>
+          <Link to="/admin/login" className="w-full sm:w-auto bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold py-4 px-8 rounded-xl transition">
+            Super Admin Login
+          </Link>
+        </div>
+
+        {/* Feature Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left mt-8">
+          <div className="bg-slate-900/50 border border-slate-800 p-6 rounded-2xl">
+            <div className="w-10 h-10 bg-orange-500/10 border border-orange-500/20 rounded-xl flex items-center justify-center text-orange-500 mb-4">
+              <ArrowDownLeft size={20} />
+            </div>
+            <h3 className="text-lg font-bold mb-2">Automated Pay-in (Deposit)</h3>
+            <p className="text-slate-400 text-sm">Create digital orders, call upstream checkout cashier pages dynamically, and receive real-time webhook callback notifications.</p>
+          </div>
+          <div className="bg-slate-900/50 border border-slate-800 p-6 rounded-2xl">
+            <div className="w-10 h-10 bg-orange-500/10 border border-orange-500/20 rounded-xl flex items-center justify-center text-orange-500 mb-4">
+              <ArrowUpRight size={20} />
+            </div>
+            <h3 className="text-lg font-bold mb-2">Atomic Payout (Withdrawal)</h3>
+            <p className="text-slate-400 text-sm">Disburse funds locally or programmatically. Protected by atomic double-spend prevention database locks.</p>
+          </div>
+          <div className="bg-slate-900/50 border border-slate-800 p-6 rounded-2xl">
+            <div className="w-10 h-10 bg-orange-500/10 border border-orange-500/20 rounded-xl flex items-center justify-center text-orange-500 mb-4">
+              <Activity size={20} />
+            </div>
+            <h3 className="text-lg font-bold mb-2">Sandbox Simulator</h3>
+            <p className="text-slate-400 text-sm">Equipped with a built-in mock RSPay simulation backend and interactive checkout page. Test integrations flawlessly.</p>
+          </div>
+        </div>
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-slate-900 py-6 text-center text-xs text-slate-500 z-10 bg-slate-950/80">
+        © 2026 PayNex. Built with Django, React, Celery, and PostgreSQL.
+      </footer>
+    </div>
+  );
+}
+
+
+// =====================================================================
+// 2. MERCHANT LOGIN PORTAL
+// =====================================================================
+function MerchantLogin() {
+  const [username, setUsername] = useState('PAYNEX_M001'); // helper default if created
+  const [password, setPassword] = useState('PayNexTempPassword123!');
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    // If already logged in, redirect
+    if (localStorage.getItem('paynex_access_token') && !localStorage.getItem('paynex_is_admin')) {
+      navigate('/merchant/dashboard');
+    }
+  }, [navigate]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const data = await api.post('/merchant/auth/login', { username, password });
+      api.setTokens(data.access, data.refresh);
+      localStorage.setItem('paynex_merchant', JSON.stringify(data.merchant));
+      localStorage.removeItem('paynex_is_admin'); // safety
+      notify('Logged in successfully!');
+      navigate('/merchant/dashboard');
+    } catch (err) {
+      notify(err.message || 'Login failed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="bg-slate-950 text-white min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-orange-600/10 rounded-full blur-[120px]"></div>
+      
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl relative">
+        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-orange-500 to-amber-500"></div>
+        
+        <div className="text-center mb-8">
+          <div className="w-12 h-12 bg-orange-500 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-4 shadow-lg shadow-orange-500/20">P</div>
+          <h2 className="text-2xl font-bold text-white">Merchant Portal Login</h2>
+          <p className="text-xs text-slate-400 mt-1.5">Enter your gateway login credentials to access dashboard</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Username / ID</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><User size={16} /></span>
+              <input type="text" value={username} onChange={e => setUsername(e.target.value)} required
+                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="e.g. PAYNEX_M001" />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Password</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><Lock size={16} /></span>
+              <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
+                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="••••••••" />
+            </div>
+          </div>
+
+          <button type="submit" disabled={loading}
+                  class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
+            {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Sign In</span>}
+          </button>
+        </form>
+
+        <div className="mt-8 pt-6 border-t border-slate-800 text-center text-xs text-slate-500">
+          <span>White-label platform provided by PayNex support.</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+// =====================================================================
+// 3. SUPER ADMIN LOGIN PORTAL
+// =====================================================================
+function AdminLogin() {
+  const [username, setUsername] = useState('admin');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (localStorage.getItem('paynex_access_token') && localStorage.getItem('paynex_is_admin')) {
+      navigate('/admin/dashboard');
+    }
+  }, [navigate]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      // Admin login can hit the merchant login but we set role, or simple custom login endpoint
+      // For DRF standard, we will log in via the regular token view or a simple view
+      const data = await api.post('/merchant/auth/login', { username, password });
+      
+      // Check if user is superadmin (we'll read it or rely on Django settings)
+      // On backend, we authenticate the admin user. We'll set flags
+      api.setTokens(data.access, data.refresh);
+      localStorage.setItem('paynex_is_admin', 'true');
+      localStorage.removeItem('paynex_merchant');
+      notify('Super Admin Authenticated!');
+      navigate('/admin/dashboard');
+    } catch (err) {
+      notify(err.message || 'Admin authentication failed. Credentials must have superuser permissions.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="bg-slate-950 text-white min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="absolute top-[-20%] right-[-10%] w-[50%] h-[50%] bg-indigo-600/10 rounded-full blur-[120px]"></div>
+      
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl relative">
+        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-orange-500"></div>
+        
+        <div className="text-center mb-8">
+          <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-4 shadow-lg shadow-indigo-600/20">A</div>
+          <h2 className="text-2xl font-bold text-white">Super Admin Console</h2>
+          <p className="text-xs text-slate-400 mt-1.5">Administrative secure platform credentials login</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Admin Username</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><User size={16} /></span>
+              <input type="text" value={username} onChange={e => setUsername(e.target.value)} required
+                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Admin Password</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><Lock size={16} /></span>
+              <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
+                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" placeholder="••••••••" />
+            </div>
+          </div>
+
+          <button type="submit" disabled={loading}
+                  class="w-full bg-indigo-600 hover:bg-indigo-700 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
+            {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Access Admin Console</span>}
+          </button>
+        </form>
+
+        <div className="mt-8 pt-6 border-t border-slate-800 text-center text-xs text-slate-500 flex justify-between items-center">
+          <span>PayNex Admin Console</span>
+          <Link to="/merchant/login" className="text-orange-400 hover:underline">Merchant Login</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+// =====================================================================
+// 4. MERCHANT PLATFORM PANEL LAYOUT & VIEWS
+// =====================================================================
+
+function MerchantLayout() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const merchantJson = localStorage.getItem('paynex_merchant');
+  
+  useEffect(() => {
+    if (!localStorage.getItem('paynex_access_token') || localStorage.getItem('paynex_is_admin')) {
+      navigate('/merchant/login');
+    }
+  }, [navigate]);
+
+  if (!merchantJson) return null;
+  const merchant = JSON.parse(merchantJson);
+
+  const handleLogout = () => {
+    api.logout();
+    notify('Logged out!');
+    navigate('/merchant/login');
+  };
+
+  const navItems = [
+    { label: 'Dashboard', path: '/merchant/dashboard', icon: <LayoutDashboard size={18} /> },
+    { label: 'Deposit History', path: '/merchant/deposits', icon: <ArrowDownLeft size={18} /> },
+    { label: 'Withdrawal History', path: '/merchant/withdrawals', icon: <ArrowUpRight size={18} /> },
+    { label: 'Withdraw Funds', path: '/merchant/withdraw', icon: <DollarSign size={18} /> },
+    { label: 'API Keys', path: '/merchant/keys', icon: <Key size={18} /> },
+    { label: 'Integration Guide', path: '/merchant/guide', icon: <BookOpen size={18} /> },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex">
+      {/* Sidebar: Dark Navy */}
+      <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
+        <div>
+          {/* Sidebar Logo */}
+          <div className="p-6 border-b border-slate-800 flex items-center space-x-2">
+            <div className="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-lg">P</div>
+            <span className="text-lg font-bold tracking-tight text-white font-mono">PAY<span className="text-orange-500">NEX</span></span>
+          </div>
+
+          {/* Profile overview */}
+          <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
+            <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">Client Profile</p>
+            <p className="text-sm font-semibold text-white truncate mt-0.5">{merchant.name}</p>
+            <p className="text-xs text-orange-400 font-mono mt-0.5">{merchant.merchant_id}</p>
+          </div>
+
+          {/* Navigation Links */}
+          <nav className="p-4 space-y-1.5">
+            {navItems.map((item, idx) => {
+              const active = location.pathname === item.path;
+              return (
+                <Link key={idx} to={item.path}
+                      className={`flex items-center space-x-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
+                  {item.icon}
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Sidebar Footer */}
+        <div className="p-4 border-t border-slate-850">
+          <button onClick={handleLogout}
+                  className="flex items-center space-x-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-850 hover:text-red-400 transition">
+            <LogOut size={18} />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto">
+        {/* Top Header */}
+        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-8 py-4 flex-shrink-0">
+          <h2 className="text-lg font-bold text-slate-800">
+            {navItems.find(item => item.path === location.pathname)?.label || 'Merchant Panel'}
+          </h2>
+          
+          <div className="flex items-center space-x-4">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">Merchant Client</span>
+            <div className="w-9 h-9 bg-orange-100 border border-orange-200 rounded-full flex items-center justify-center text-orange-600 font-bold text-sm">
+              {merchant.name.charAt(0).toUpperCase()}
+            </div>
+          </div>
+        </header>
+
+        {/* Content Body */}
+        <div className="p-8 flex-grow">
+          <Routes>
+            <Route path="dashboard" element={<MerchantDashboard />} />
+            <Route path="deposits" element={<MerchantDeposits />} />
+            <Route path="withdrawals" element={<MerchantWithdrawals />} />
+            <Route path="withdraw" element={<MerchantWithdrawFunds />} />
+            <Route path="keys" element={<MerchantAPIKeys />} />
+            <Route path="guide" element={<MerchantIntegrationGuide />} />
+            <Route path="*" element={<Navigate to="dashboard" />} />
+          </Routes>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+
+// =====================================================================
+// MERCHANT PANEL SUB-VIEWS
+// =====================================================================
+
+function MerchantDashboard() {
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [recentDeposits, setRecentDeposits] = useState([]);
+
+  useEffect(() => {
+    const fetchSummary = async () => {
+      try {
+        const sumData = await api.get('/merchant/dashboard/summary');
+        setSummary(sumData);
+        
+        // Fetch recent deposits
+        const deps = await api.get('/merchant/deposits/?page=1');
+        setRecentDeposits(deps.results ? deps.results.slice(0, 5) : []);
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchSummary();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <RefreshCw className="animate-spin text-orange-500" size={32} />
+      </div>
+    );
+  }
+
+  // Simulated 7 day graph data based on balance
+  const chartData = [
+    { name: 'Mon', volume: (summary.total_deposits_today * 0.4) || 2000 },
+    { name: 'Tue', volume: (summary.total_deposits_today * 0.6) || 4500 },
+    { name: 'Wed', volume: (summary.total_deposits_today * 0.5) || 3000 },
+    { name: 'Thu', volume: (summary.total_deposits_today * 0.8) || 6800 },
+    { name: 'Fri', volume: (summary.total_deposits_today * 0.9) || 8200 },
+    { name: 'Sat', volume: (summary.total_deposits_today * 0.7) || 5400 },
+    { name: 'Sun', volume: summary.total_deposits_today || 9500 },
+  ];
+
+  return (
+    <div className="space-y-8">
+      {/* Metrics Row */}
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Wallet Balance</span>
+          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.wallet_balance.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
+          <p className="text-[10px] text-green-600 font-semibold mt-1">Available for Payouts</p>
+        </div>
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Pending Balance</span>
+          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.pending_balance.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
+          <p className="text-[10px] text-amber-500 font-semibold mt-1">Held in transaction queue</p>
+        </div>
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Today's Deposits</span>
+          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.total_deposits_today.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
+          <p className="text-[10px] text-slate-400 mt-1">Successful collect orders</p>
+        </div>
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Today's Payouts</span>
+          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.total_withdrawals_today.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
+          <p className="text-[10px] text-slate-400 mt-1">Settled payout requests</p>
+        </div>
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Collect Success Rate</span>
+          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.success_rate}%</h3>
+          <p className="text-[10px] text-green-600 font-semibold mt-1 flex items-center"><TrendingUp size={10} className="mr-0.5" /> High volume processed</p>
+        </div>
+      </div>
+
+      {/* Chart & Live sandbox guide */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Deposit Chart */}
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm lg:col-span-2">
+          <div className="flex justify-between items-center mb-6">
+            <h3 className="font-bold text-slate-800">Deposit Volume Graph</h3>
+            <span className="text-xs text-slate-400 font-medium">Last 7 Days (Volume)</span>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="colorVolume" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#F97316" stopOpacity={0.2}/>
+                    <stop offset="95%" stopColor="#F97316" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                <XAxis dataKey="name" stroke="#94A3B8" fontSize={11} tickLine={false} />
+                <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} />
+                <Tooltip />
+                <Area type="monotone" dataKey="volume" stroke="#F97316" strokeWidth={2.5} fillOpacity={1} fill="url(#colorVolume)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Local Sandbox simulation helper */}
+        <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-2xl shadow-xl text-white flex flex-col justify-between">
+          <div>
+            <span className="text-[10px] font-semibold uppercase text-orange-400 tracking-widest bg-orange-950/60 border border-orange-900/50 px-2 py-0.5 rounded-md">Developer sandbox</span>
+            <h3 className="text-lg font-bold text-white mt-4">Local Payment Gateway Tester</h3>
+            <p className="text-xs text-slate-400 leading-relaxed mt-2.5">
+              PayNex features a built-in sandbox. Trigger simulated callbacks synchronously to credit your wallet balance immediately without waiting.
+            </p>
+          </div>
+
+          <div className="bg-slate-950/80 rounded-xl p-3 border border-slate-800/80 my-4 text-xs font-mono text-amber-400 leading-relaxed truncate">
+            GET /mock/cashier/&lt;platform_order_id&gt;/
+          </div>
+
+          <Link to="/merchant/guide"
+                className="w-full bg-orange-500 hover:bg-orange-600 text-center font-bold text-sm text-white py-3 rounded-xl shadow-lg transition">
+            Open Integration Guide
+          </Link>
+        </div>
+      </div>
+
+      {/* Recent Deposits Table */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+          <h3 className="font-bold text-slate-800">Recent Deposit Transactions</h3>
+          <Link to="/merchant/deposits" className="text-xs font-semibold text-orange-500 hover:underline">View All</Link>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm text-slate-500">
+            <thead className="text-xs text-slate-400 uppercase bg-slate-50">
+              <tr>
+                <th className="px-6 py-4 font-semibold">Order ID</th>
+                <th className="px-6 py-4 font-semibold">Username</th>
+                <th className="px-6 py-4 font-semibold">Amount</th>
+                <th className="px-6 py-4 font-semibold">Status</th>
+                <th className="px-6 py-4 font-semibold">UTR</th>
+                <th className="px-6 py-4 font-semibold">Created At</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {recentDeposits.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-center py-8 text-slate-400">No deposits recorded yet.</td>
+                </tr>
+              ) : (
+                recentDeposits.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50">
+                    <td className="px-6 py-4 font-semibold text-slate-700 font-mono">{item.platform_order_id}</td>
+                    <td className="px-6 py-4 font-medium text-slate-800">{item.user_name}</td>
+                    <td className="px-6 py-4 font-semibold text-slate-800">{item.amount} {item.currency}</td>
+                    <td className="px-6 py-4">
+                      <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
+                        item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
+                        item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
+                        'text-red-700 bg-red-50 border-red-200'
+                      }`}>
+                        {item.status}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 font-mono text-slate-600">{item.utr || '-'}</td>
+                    <td className="px-6 py-4 text-xs">{new Date(item.created_at).toLocaleString()}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MerchantDeposits() {
+  const [deposits, setDeposits] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filterStatus, setFilterStatus] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState(null); // Drawer metadata
+
+  const fetchDeposits = async () => {
+    setLoading(true);
+    try {
+      const path = `/merchant/deposits/?status=${filterStatus}`;
+      const data = await api.get(path);
+      let results = data.results || data;
+      
+      // Local client search filter
+      if (searchQuery.trim()) {
+        results = results.filter(o => 
+          o.platform_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          o.merchant_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (o.utr && o.utr.includes(searchQuery))
+        );
+      }
+      setDeposits(results);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDeposits();
+  }, [filterStatus, searchQuery]);
+
+  return (
+    <div className="space-y-6 relative min-h-[500px]">
+      {/* Filters row */}
+      <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+        <div className="flex space-x-2">
+          {['', 'SUCCESS', 'PENDING', 'FAILED', 'PARTIAL'].map((statusOption) => (
+            <button key={statusOption}
+                    onClick={() => setFilterStatus(statusOption)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
+                      filterStatus === statusOption ? 'bg-orange-500 text-white border-orange-500' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
+                    }`}>
+              {statusOption || 'ALL'}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full md:w-80">
+          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><Search size={14} /></span>
+          <input type="text" placeholder="Search Order ID or UTR..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                 className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+        </div>
+      </div>
+
+      {/* Main Table */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm text-slate-500">
+            <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
+              <tr>
+                <th className="px-6 py-4 font-semibold">Platform Order ID</th>
+                <th className="px-6 py-4 font-semibold">Merchant Order ID</th>
+                <th className="px-6 py-4 font-semibold">User</th>
+                <th className="px-6 py-4 font-semibold">Amount</th>
+                <th className="px-6 py-4 font-semibold">Actual amount</th>
+                <th className="px-6 py-4 font-semibold">Status</th>
+                <th className="px-6 py-4 font-semibold">UTR</th>
+                <th className="px-6 py-4 font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="text-center py-8">
+                    <RefreshCw className="animate-spin text-orange-500 inline mr-2" size={18} /> Loading...
+                  </td>
+                </tr>
+              ) : deposits.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="text-center py-8 text-slate-400">No deposit orders found.</td>
+                </tr>
+              ) : (
+                deposits.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50">
+                    <td className="px-6 py-4 font-semibold text-slate-700 font-mono">{item.platform_order_id}</td>
+                    <td className="px-6 py-4 font-mono text-slate-500">{item.merchant_order_id}</td>
+                    <td className="px-6 py-4 font-medium text-slate-800">{item.user_name}</td>
+                    <td className="px-6 py-4 font-semibold text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-semibold text-slate-800">{parseFloat(item.actual_amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4">
+                      <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
+                        item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
+                        item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
+                        item.status === 'PARTIAL' ? 'text-blue-700 bg-blue-50 border-blue-200' :
+                        'text-red-700 bg-red-50 border-red-200'
+                      }`}>
+                        {item.status}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                    <td className="px-6 py-4">
+                      <button onClick={() => setSelectedOrder(item)}
+                              className="text-xs font-bold text-orange-500 hover:text-orange-600 flex items-center">
+                        Details <ChevronRight size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Sliding Detailed Metadata Side Drawer */}
+      {selectedOrder && (
+        <div className="fixed inset-0 z-50 overflow-hidden">
+          <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setSelectedOrder(null)}></div>
+          
+          <div className="absolute inset-y-0 right-0 max-w-full flex">
+            <div className="w-screen max-w-xl bg-white shadow-2xl flex flex-col justify-between">
+              <div className="flex-1 overflow-y-auto p-8">
+                <div className="flex justify-between items-center mb-6">
+                  <h3 className="text-lg font-bold text-slate-800">Order Metadata</h3>
+                  <button onClick={() => setSelectedOrder(null)} className="text-slate-400 hover:text-slate-600 text-lg">×</button>
+                </div>
+
+                <div className="space-y-6">
+                  {/* General order summary card */}
+                  <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/50 space-y-4">
+                    <div className="flex justify-between">
+                      <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Platform Order ID</span>
+                      <span className="font-mono text-sm font-semibold text-slate-800">{selectedOrder.platform_order_id}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Merchant Order ID</span>
+                      <span className="font-mono text-sm text-slate-800">{selectedOrder.merchant_order_id}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Billing Amount</span>
+                      <span className="font-bold text-slate-800">{parseFloat(selectedOrder.amount).toFixed(2)} {selectedOrder.currency}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Received Amount</span>
+                      <span className="font-bold text-green-600">{parseFloat(selectedOrder.actual_amount).toFixed(2)} {selectedOrder.currency}</span>
+                    </div>
+                  </div>
+
+                  {/* Customer Information */}
+                  <div className="space-y-3.5">
+                    <h4 className="font-semibold text-sm text-slate-700">Billing details</h4>
+                    <div className="grid grid-cols-2 gap-4 text-xs border border-slate-100 rounded-xl p-4">
+                      <div>
+                        <p className="text-slate-400">Customer name</p>
+                        <p className="font-medium text-slate-800 mt-0.5">{selectedOrder.user_name}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400">Currency</p>
+                        <p className="font-medium text-slate-800 mt-0.5">{selectedOrder.currency}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400">UTR Serial Number</p>
+                        <p className="font-mono font-medium text-amber-500 mt-0.5">{selectedOrder.utr || '-'}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400">Platform Status</p>
+                        <p className="font-medium text-slate-800 mt-0.5">{selectedOrder.status}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Cashier Page Sandbox Link */}
+                  {selectedOrder.status === 'PENDING' && (
+                    <div className="border border-orange-200 bg-orange-50/50 rounded-xl p-4 text-xs leading-relaxed text-orange-800">
+                      <p className="font-semibold mb-1">UPI Simulated Cashier Page Available</p>
+                      <p className="mb-3">This collect order is pending. You can click the sandbox link to simulate customer UTR entering and callback.</p>
+                      <a href={selectedOrder.pay_url} target="_blank" rel="noreferrer"
+                         className="inline-flex items-center space-x-1.5 font-bold text-orange-600 hover:text-orange-700 bg-white border border-orange-200 px-3 py-1.5 rounded-lg shadow-sm">
+                        <span>Open Simulator Cashier</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  )}
+
+                  {/* Raw Webhook JSON response */}
+                  <div className="space-y-3">
+                    <h4 className="font-semibold text-sm text-slate-700">Raw Callback Inbound Log</h4>
+                    <pre className="bg-slate-900 text-green-400 rounded-xl p-4.5 font-mono text-[10px] leading-relaxed overflow-x-auto">
+                      {selectedOrder.rspay_callback_raw ? 
+                        JSON.stringify(selectedOrder.rspay_callback_raw, null, 2) : 
+                        "// Callback webhook has not fired yet (Pending)"}
+                    </pre>
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-200 p-6 bg-slate-50 flex justify-end">
+                <button onClick={() => setSelectedOrder(null)}
+                        className="bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs px-5 py-2.5 rounded-lg">
+                  Close panel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MerchantWithdrawals() {
+  const [withdrawals, setWithdrawals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filterStatus, setFilterStatus] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const fetchWithdrawals = async () => {
+    setLoading(true);
+    try {
+      const path = `/merchant/withdrawals/?status=${filterStatus}`;
+      const data = await api.get(path);
+      let results = data.results || data;
+      
+      if (searchQuery.trim()) {
+        results = results.filter(w => 
+          w.platform_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          w.merchant_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (w.utr && w.utr.includes(searchQuery))
+        );
+      }
+      setWithdrawals(results);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchWithdrawals();
+  }, [filterStatus, searchQuery]);
+
+  return (
+    <div className="space-y-6">
+      {/* Filters */}
+      <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+        <div className="flex space-x-2">
+          {['', 'SUCCESS', 'PROCESSING', 'FAILED', 'PENDING'].map((statusOption) => (
+            <button key={statusOption}
+                    onClick={() => setFilterStatus(statusOption)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
+                      filterStatus === statusOption ? 'bg-orange-500 text-white border-orange-500' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
+                    }`}>
+              {statusOption || 'ALL'}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full md:w-80">
+          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><Search size={14} /></span>
+          <input type="text" placeholder="Search payout Order ID or UTR..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                 className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm text-slate-500">
+            <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
+              <tr>
+                <th className="px-6 py-4 font-semibold">Platform Order ID</th>
+                <th className="px-6 py-4 font-semibold">Merchant Order ID</th>
+                <th className="px-6 py-4 font-semibold">Payee Name</th>
+                <th className="px-6 py-4 font-semibold">Account number</th>
+                <th className="px-6 py-4 font-semibold">IFSC Code</th>
+                <th className="px-6 py-4 font-semibold">Amount</th>
+                <th className="px-6 py-4 font-semibold">Status</th>
+                <th className="px-6 py-4 font-semibold">UTR</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="text-center py-8">
+                    <RefreshCw className="animate-spin text-orange-500 inline mr-2" size={18} /> Loading...
+                  </td>
+                </tr>
+              ) : withdrawals.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="text-center py-8 text-slate-400">No withdrawal records found.</td>
+                </tr>
+              ) : (
+                withdrawals.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50">
+                    <td className="px-6 py-4 font-semibold text-slate-700 font-mono">{item.platform_order_id}</td>
+                    <td className="px-6 py-4 font-mono text-slate-500">{item.merchant_order_id}</td>
+                    <td className="px-6 py-4 font-medium text-slate-800">{item.account_name}</td>
+                    <td className="px-6 py-4 font-mono text-slate-700">{item.account_number}</td>
+                    <td className="px-6 py-4 font-mono text-slate-600">{item.ifsc_code}</td>
+                    <td className="px-6 py-4 font-semibold text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4">
+                      <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
+                        item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
+                        item.status === 'PROCESSING' || item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
+                        'text-red-700 bg-red-50 border-red-200'
+                      }`}>
+                        {item.status}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MerchantWithdrawFunds() {
+  const [amount, setAmount] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [availableBal, setAvailableBal] = useState(0.00);
+
+  useEffect(() => {
+    const fetchBalance = async () => {
+      try {
+        const sum = await api.get('/merchant/dashboard/summary');
+        setAvailableBal(sum.wallet_balance);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    fetchBalance();
+  }, []);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (parseFloat(amount) > availableBal) {
+      notify('Requested withdrawal amount exceeds available wallet balance', 'error');
+      return;
+    }
+    
+    setLoading(true);
+    try {
+      const payload = {
+        amount,
+        account_name: accountName,
+        account_number: accountNumber,
+        ifsc_code: ifscCode
+      };
+      await api.post('/merchant/withdraw/request', payload);
+      notify('Withdrawal payout requested successfully! Upstream processing has started.');
+      // Reset
+      setAmount('');
+      setAccountName('');
+      setAccountNumber('');
+      setIfscCode('');
+      // Refetch balance
+      const sum = await api.get('/merchant/dashboard/summary');
+      setAvailableBal(sum.wallet_balance);
+    } catch (err) {
+      notify(err.message || 'Withdrawal request failed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6">
+      <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
+        <h3 className="font-bold text-slate-800 text-lg mb-2">Request Bank Settlement</h3>
+        <p className="text-xs text-slate-400 leading-relaxed mb-6">
+          Submit bank details to withdraw available wallet funds. Transactions are processed instantly through IMPS/NEFT via upstream channels.
+        </p>
+
+        {/* Current Balance card */}
+        <div className="bg-slate-900 text-white rounded-xl p-5 border border-slate-800 flex justify-between items-center mb-6">
+          <div>
+            <p className="text-[10px] text-slate-400 uppercase tracking-widest font-semibold">Available Wallet Balance</p>
+            <p className="text-3xl font-extrabold mt-1 text-white">{availableBal.toFixed(2)} <span className="text-sm font-semibold text-orange-400">INR</span></p>
+          </div>
+          <div className="w-10 h-10 bg-orange-500/10 border border-orange-500/20 rounded-xl flex items-center justify-center text-orange-500">
+            <DollarSign size={20} />
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Withdrawal Amount (INR)</label>
+            <input type="number" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} required
+                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-800 font-bold focus:outline-none focus:ring-1 focus:ring-orange-500 transition" placeholder="e.g. 5000.00" />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Beneficiary Real Name</label>
+            <input type="text" value={accountName} onChange={e => setAccountName(e.target.value)} required
+                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 transition" placeholder="e.g. John Doe" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Bank Account Number</label>
+              <input type="text" value={accountNumber} onChange={e => setAccountNumber(e.target.value)} required
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-800 font-mono focus:outline-none focus:ring-1 focus:ring-orange-500 transition" placeholder="e.g. 5010048392120" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">IFSC Routing Code</label>
+              <input type="text" value={ifscCode} onChange={e => setIfscCode(e.target.value)} required
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-800 font-mono focus:outline-none focus:ring-1 focus:ring-orange-500 transition" placeholder="e.g. HDFC0000001" />
+            </div>
+          </div>
+
+          <button type="submit" disabled={loading}
+                  class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-white transition shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2 mt-2">
+            {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Process Payout Request</span>}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function MerchantAPIKeys() {
+  const [creds, setCreds] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [showSecret, setShowSecret] = useState(false);
+  const [showRegenModal, setShowRegenModal] = useState(false);
+
+  const fetchKeys = async () => {
+    setLoading(true);
+    try {
+      const data = await api.get('/merchant/api-credentials');
+      setCreds(data);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchKeys();
+  }, []);
+
+  const handleCopy = (text, label) => {
+    navigator.clipboard.writeText(text);
+    notify(`${label} copied to clipboard!`);
+  };
+
+  const handleRegenerate = async () => {
+    try {
+      const data = await api.post('/merchant/api-credentials/regenerate');
+      setCreds(data);
+      setShowSecret(true);
+      setShowRegenModal(false);
+      notify('API Secret regenerated successfully! Update your web servers.');
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <RefreshCw className="animate-spin text-orange-500" size={32} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm space-y-6">
+        <div>
+          <h3 className="font-bold text-slate-800 text-lg mb-1.5">API Integration Keys</h3>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Use these credentials to authenticate public API payments on your web servers. Keep the api_secret strictly confidential.
+          </p>
+        </div>
+
+        {/* API Key box */}
+        <div className="space-y-4">
+          <div className="border border-slate-200 rounded-xl p-4.5 bg-slate-50 flex justify-between items-center">
+            <div>
+              <p className="text-[10px] text-slate-400 uppercase tracking-widest font-semibold">X-Api-Key</p>
+              <p className="font-mono text-sm text-slate-800 font-semibold mt-1">{creds.api_key}</p>
+            </div>
+            <button onClick={() => handleCopy(creds.api_key, 'API Key')}
+                    className="p-2 border border-slate-200 rounded-lg hover:bg-white transition text-slate-500"><Copy size={16} /></button>
+          </div>
+
+          {/* API Secret box */}
+          <div className="border border-slate-200 rounded-xl p-4.5 bg-slate-50 flex justify-between items-center">
+            <div className="flex-1 mr-4">
+              <p className="text-[10px] text-slate-400 uppercase tracking-widest font-semibold">X-Api-Secret</p>
+              <p className="font-mono text-sm text-slate-800 font-semibold mt-1 truncate">
+                {showSecret ? creds.actual_secret : creds.api_secret}
+              </p>
+            </div>
+            
+            <div className="flex space-x-2 flex-shrink-0">
+              <button onClick={() => setShowSecret(!showSecret)}
+                      className="px-3 py-1.5 border border-slate-200 text-xs font-semibold rounded-lg hover:bg-white transition text-slate-600">
+                {showSecret ? 'Hide' : 'Reveal'}
+              </button>
+              
+              <button onClick={() => handleCopy(showSecret ? creds.actual_secret : creds.api_secret, 'API Secret')}
+                      className="p-2 border border-slate-200 rounded-lg hover:bg-white transition text-slate-500"><Copy size={16} /></button>
+            </div>
+          </div>
+        </div>
+
+        {/* Regenerate Trigger */}
+        <div className="border border-red-100 rounded-xl p-4.5 bg-red-50/50 flex flex-col md:flex-row justify-between items-start md:items-center space-y-4 md:space-y-0">
+          <div>
+            <p className="text-xs font-bold text-red-700">Regenerate Gateway Secret</p>
+            <p className="text-[11px] text-red-500 leading-relaxed mt-0.5">This will invalidate your current api_secret. Outgoing website integrations will fail immediately until updated.</p>
+          </div>
+          <button onClick={() => setShowRegenModal(true)}
+                  className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg transition whitespace-nowrap">
+            Regenerate Secret
+          </button>
+        </div>
+      </div>
+
+      {/* Confirmation Modal */}
+      {showRegenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setShowRegenModal(false)}></div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full relative z-10 shadow-2xl space-y-4">
+            <h4 className="font-bold text-slate-800 text-base">Are you absolutely sure?</h4>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Regenerating the API Secret will break active integrations. All new signed requests made using the old secret will be rejected by the PayNex engine.
+            </p>
+            <div className="flex space-x-3 pt-2">
+              <button onClick={() => setShowRegenModal(false)}
+                      className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-lg text-xs transition">Cancel</button>
+              <button onClick={handleRegenerate}
+                      className="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 rounded-lg text-xs transition">Confirm Regenerate</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MerchantIntegrationGuide() {
+  const [activeTab, setActiveTab] = useState('python');
+  
+  const codes = {
+    python: `import hashlib
+import requests
+
+api_key = "YOUR_API_KEY"
+api_secret = "YOUR_API_SECRET"
+
+# Prepare payload parameters
+params = {
+    "merchant_order_id": "ORDER_1001",
+    "amount": "200.00",
+    "user_name": "Sparsh",
+    "notify_url": "https://yourwebsite.com/api/callback",
+    "currency": "INR",
+    "ext": "passthrough"
+}
+
+# Sign helper function (ASCII sorted key-value mapping)
+def generate_signature(data, secret):
+    # Exclude None or empty values and 'sign'
+    filtered = {k: v for k, v in data.items() if k != 'sign' and v is not None and str(v).strip() != ''}
+    sorted_keys = sorted(filtered.keys())
+    joined = "&".join(f"{k}={filtered[k]}" for k in sorted_keys)
+    string_to_sign = f"{joined}&key={secret}"
+    return hashlib.sha256(string_to_sign.encode()).hexdigest().lower()
+
+# Generate and inject sign
+params['sign'] = generate_signature(params, api_secret)
+
+headers = {
+    "X-Api-Key": api_key,
+    "X-Api-Secret": api_secret,
+    "Content-Type": "application/json"
+}
+
+# Call platform API endpoint
+response = requests.post("http://localhost:8000/api/v1/pay/create", json=params, headers=headers)
+print(response.json())`,
+    curl: `curl -X POST http://localhost:8000/api/v1/pay/create \\
+  -H "X-Api-Key: YOUR_API_KEY" \\
+  -H "X-Api-Secret: YOUR_API_SECRET" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "merchant_order_id": "ORDER_10132",
+    "amount": "100.00",
+    "user_name": "Sparsh",
+    "notify_url": "http://yourserver.com/callback",
+    "sign": "01dc6c13ed244e561854b861b73e2bd4964949580f3e77459cf1a7d89b592b"
+  }'`,
+    js: `const axios = require('axios');
+const crypto = require('crypto');
+
+const apiKey = "YOUR_API_KEY";
+const apiSecret = "YOUR_API_SECRET";
+
+const payload = {
+  merchant_order_id: "ORDER_5548",
+  amount: "350.00",
+  user_name: "Customer A",
+  notify_url: "https://yourwebsite.com/webhook",
+};
+
+// Generate Signature
+const signParams = {...payload};
+const sortedKeys = Object.keys(signParams).sort();
+const joined = sortedKeys.map(k => \`\${k}=\${signParams[k]}\`).join('&');
+const stringToSign = \`\${joined}&key=\${apiSecret}\`;
+const signature = crypto.createHash('sha256').update(stringToSign).digest('hex').toLowerCase();
+
+payload.sign = signature;
+
+axios.post('http://localhost:8000/api/v1/pay/create', payload, {
+  headers: {
+    'X-Api-Key': apiKey,
+    'X-Api-Secret': apiSecret
+  }
+}).then(res => console.log(res.data));`,
+    php: `<?php
+$apiKey = "YOUR_API_KEY";
+$apiSecret = "YOUR_API_SECRET";
+
+// Prepare payload parameters
+$params = [
+    "merchant_order_id" => "MCH_ORDER_" . time(),
+    "amount" => "200.00",
+    "user_name" => "Sparsh",
+    "notify_url" => "https://yourwebsite.com/api/callback.php",
+    "redirect_url" => "https://yourwebsite.com/success.php",
+    "currency" => "INR",
+    "ext" => "billing_metadata"
+];
+
+// Sign helper function (ASCII sorted key-value mapping)
+function generate_signature($data, $secret) {
+    // 1. Exclude None, empty values, and 'sign'
+    $filtered = array_filter($data, function($val, $key) {
+        return $key !== 'sign' && $val !== null && trim($val) !== '';
+    }, ARRAY_FILTER_USE_BOTH);
+
+    // 2. Sort keys alphabetically (ASCII ascending)
+    ksort($filtered);
+
+    // 3. Concatenate key=value
+    $pairs = [];
+    foreach ($filtered as $key => $val) {
+        $pairs[] = "$key=$val";
+    }
+    $joined = implode("&", $pairs);
+
+    // 4. Append platform secret key
+    $string_to_sign = $joined . "&key=" . $secret;
+
+    // 5. SHA256 hash -> lowercase hex string
+    return strtolower(hash("sha256", $string_to_sign));
+}
+
+// Generate signature and add to parameters
+$params['sign'] = generate_signature($params, $apiSecret);
+
+$url = "http://localhost:8000/api/v1/pay/create";
+$payload = json_encode($params);
+
+// Send POST request using standard PHP cURL
+$ch = curl_init($url);
+curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+curl_setopt($ch, CURLOPT_POST, true);
+curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+curl_setopt($ch, CURLOPT_HTTPHEADER, [
+    "X-Api-Key: " . $apiKey,
+    "X-Api-Secret: " . $apiSecret,
+    "Content-Type: application/json"
+]);
+
+$response = curl_exec($ch);
+if (curl_errno($ch)) {
+    echo "Connection Error: " . curl_error($ch);
+} else {
+    $resData = json_decode($response, true);
+    print_r($resData);
+}
+curl_close($ch);
+?>`
+  };
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(codes[activeTab]);
+    notify('Code template copied!');
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm space-y-6">
+        <div>
+          <h3 className="font-bold text-slate-800 text-lg mb-1.5">Developer Integration Guide</h3>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Integrate the PayNex aggregator public API. Generate SHA256 signatures for security and pass API headers on each outbound transaction.
+          </p>
+        </div>
+
+        {/* Tabs selector */}
+        <div className="border-b border-slate-200 flex justify-between items-center bg-slate-50 px-4 py-2 rounded-xl">
+          <div className="flex space-x-2">
+            {['python', 'curl', 'js', 'php'].map((tab) => (
+              <button key={tab} onClick={() => setActiveTab(tab)}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg capitalize transition ${
+                        activeTab === tab ? 'bg-orange-500 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100'
+                      }`}>
+                {tab === 'js' ? 'Node.js' : tab === 'php' ? 'PHP' : tab}
+              </button>
+            ))}
+          </div>
+          
+          <button onClick={handleCopy}
+                  className="flex items-center space-x-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs px-3 py-1.5 rounded-lg shadow-sm font-semibold transition">
+            <Copy size={13} />
+            <span>Copy Template</span>
+          </button>
+        </div>
+
+        {/* Code display */}
+        <pre className="bg-slate-900 text-green-400 p-5 rounded-2xl font-mono text-xs leading-relaxed overflow-x-auto border border-slate-800 shadow-inner max-h-[480px]">
+          {codes[activeTab]}
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+
+// =====================================================================
+// 5. SUPER ADMIN PLATFORM PANEL LAYOUT & VIEWS
+// =====================================================================
+
+function AdminLayout() {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!localStorage.getItem('paynex_access_token') || !localStorage.getItem('paynex_is_admin')) {
+      navigate('/admin/login');
+    }
+  }, [navigate]);
+
+  const handleLogout = () => {
+    api.logout();
+    notify('Logged out from admin console!');
+    navigate('/admin/login');
+  };
+
+  const adminNavItems = [
+    { label: 'Dashboard', path: '/admin/dashboard', icon: <LayoutDashboard size={18} /> },
+    { label: 'Merchants (CRUD)', path: '/admin/merchants', icon: <Users size={18} /> },
+    { label: 'All Deposits', path: '/admin/deposits', icon: <ArrowDownLeft size={18} /> },
+    { label: 'All Withdrawals', path: '/admin/withdrawals', icon: <ArrowUpRight size={18} /> },
+    { label: 'Platform settings', path: '/admin/settings', icon: <Settings size={18} /> },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex">
+      {/* Sidebar: Dark Indigo */}
+      <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
+        <div>
+          {/* Logo */}
+          <div className="p-6 border-b border-slate-800 flex items-center space-x-2">
+            <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center font-bold text-white text-lg">P</div>
+            <span className="text-lg font-bold tracking-tight text-white font-mono">PAY<span className="text-orange-500">NEX</span></span>
+          </div>
+
+          <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
+            <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">Admin Profile</p>
+            <p className="text-sm font-semibold text-white truncate mt-0.5">Platform Owner</p>
+            <p className="text-xs text-indigo-400 font-mono mt-0.5">Role: Superuser</p>
+          </div>
+
+          {/* Navigation Links */}
+          <nav className="p-4 space-y-1.5">
+            {adminNavItems.map((item, idx) => {
+              const active = location.pathname === item.path;
+              return (
+                <Link key={idx} to={item.path}
+                      className={`flex items-center space-x-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
+                  {item.icon}
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Logout */}
+        <div className="p-4 border-t border-slate-850">
+          <button onClick={handleLogout}
+                  className="flex items-center space-x-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-850 hover:text-red-400 transition">
+            <LogOut size={18} />
+            <span>Exit Console</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto">
+        {/* Header */}
+        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-8 py-4 flex-shrink-0">
+          <h2 className="text-lg font-bold text-slate-800">
+            {adminNavItems.find(item => item.path === location.pathname)?.label || 'Platform Admin'}
+          </h2>
+          
+          <div className="flex items-center space-x-4">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">Super Admin</span>
+            <div className="w-9 h-9 bg-indigo-100 border border-indigo-200 rounded-full flex items-center justify-center text-indigo-600 font-bold text-sm">A</div>
+          </div>
+        </header>
+
+        {/* Content */}
+        <div className="p-8 flex-grow">
+          <Routes>
+            <Route path="dashboard" element={<AdminDashboard />} />
+            <Route path="merchants" element={<AdminMerchants />} />
+            <Route path="deposits" element={<AdminDeposits />} />
+            <Route path="withdrawals" element={<AdminWithdrawals />} />
+            <Route path="settings" element={<AdminSettings />} />
+            <Route path="*" element={<Navigate to="dashboard" />} />
+          </Routes>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+
+// =====================================================================
+// SUPER ADMIN SUB-VIEWS
+// =====================================================================
+
+function AdminDashboard() {
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const data = await api.get('/admin-api/dashboard');
+        setStats(data);
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchStats();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <RefreshCw className="animate-spin text-indigo-600" size={32} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* Platform Aggregations Row */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Active Clients</span>
+          <h3 className="text-3xl font-extrabold text-slate-800 mt-2">{stats.active_merchants} <span className="text-sm font-semibold text-slate-400">/ {stats.total_merchants} total</span></h3>
+          <p className="text-[10px] text-green-600 font-semibold mt-1">Client companies active</p>
+        </div>
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Transaction Volume Today</span>
+          <h3 className="text-3xl font-extrabold text-slate-800 mt-2">{stats.volume_today.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
+          <p className="text-[10px] text-indigo-600 font-semibold mt-1">Daily aggregated collect</p>
+        </div>
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Volume This Month</span>
+          <h3 className="text-3xl font-extrabold text-slate-800 mt-2">{stats.volume_month.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
+          <p className="text-[10px] text-slate-400 mt-1">Aggregate monthly rollups</p>
+        </div>
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Aggregate Wallet Balance</span>
+          <h3 className="text-3xl font-extrabold text-slate-800 mt-2">
+            {(stats.rspay_balance.available + stats.rspay_balance.pending).toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span>
+          </h3>
+          <p className="text-[10px] text-orange-500 font-semibold mt-1">Across all merchant ledgers</p>
+        </div>
+      </div>
+
+      {/* Upstream processor status card */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <h3 className="font-bold text-slate-800 mb-4">Upstream Processor (RSPay) Live Balance Monitor</h3>
+        
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4">
+          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4.5">
+            <span className="text-xs text-slate-400 uppercase font-medium">Available Amount (RSPay)</span>
+            <p className="text-xl font-bold text-slate-800 mt-1">{stats.rspay_balance.available.toFixed(2)} INR</p>
+          </div>
+
+          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4.5">
+            <span className="text-xs text-slate-400 uppercase font-medium">Pending Amount (RSPay)</span>
+            <p className="text-xl font-bold text-slate-800 mt-1">{stats.rspay_balance.pending.toFixed(2)} INR</p>
+          </div>
+
+          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4.5">
+            <span className="text-xs text-slate-400 uppercase font-medium">Total Balance (RSPay)</span>
+            <p className="text-xl font-bold text-slate-800 mt-1">{stats.rspay_balance.total.toFixed(2)} INR</p>
+          </div>
+        </div>
+        
+        {stats.rspay_balance.mode && (
+          <div className="mt-5 border border-indigo-150 bg-indigo-50/50 rounded-xl px-4 py-2.5 text-xs text-indigo-700 font-medium">
+            Active Integration Mode: {stats.rspay_balance.mode}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AdminMerchants() {
+  const [merchants, setMerchants] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [selectedSecret, setSelectedSecret] = useState(null); // Modal key viewer
+  
+  // Form fields
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [ipWhitelist, setIpWhitelist] = useState('');
+  const [notifyUrl, setNotifyUrl] = useState('');
+  const [redirectUrl, setRedirectUrl] = useState('');
+  const [loginUser, setLoginUser] = useState('');
+  const [loginPass, setLoginPass] = useState('PayNexTempPassword123!');
+
+  const fetchMerchants = async () => {
+    setLoading(true);
+    try {
+      const data = await api.get('/admin-api/merchants/');
+      setMerchants(data.results || data);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMerchants();
+  }, []);
+
+  const handleToggleActive = async (item) => {
+    try {
+      const updated = await api.put(`/admin-api/merchants/${item.id}/`, {
+        ...item,
+        is_active: !item.is_active
+      });
+      notify(`Merchant account ${item.is_active ? 'deactivated' : 'activated'} successfully.`);
+      fetchMerchants();
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  };
+
+  const handleAddMerchant = async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        name,
+        email,
+        phone,
+        ip_whitelist: ipWhitelist,
+        notify_url: notifyUrl,
+        redirect_url: redirectUrl,
+        user: {
+          username: loginUser || email,
+          password: loginPass
+        }
+      };
+      const created = await api.post('/admin-api/merchants/', payload);
+      notify('New Merchant Client created successfully! User account initialized.');
+      setShowAddModal(false);
+      // Reveal the auto-generated api keys to the admin
+      setSelectedSecret(created);
+      fetchMerchants();
+      
+      // Reset
+      setName('');
+      setEmail('');
+      setPhone('');
+      setIpWhitelist('');
+      setNotifyUrl('');
+      setRedirectUrl('');
+      setLoginUser('');
+    } catch (err) {
+      notify(err.message || 'Failed to create merchant', 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header action */}
+      <div className="flex justify-between items-center">
+        <p className="text-xs text-slate-400 font-medium">Manage and configure gateway client margins.</p>
+        <button onClick={() => setShowAddModal(true)}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-indigo-600/10 flex items-center space-x-1.5">
+          <Plus size={14} />
+          <span>Add Merchant Client</span>
+        </button>
+      </div>
+
+      {/* Grid Table */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm text-slate-500">
+            <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
+              <tr>
+                <th className="px-6 py-4 font-semibold">Client Name</th>
+                <th className="px-6 py-4 font-semibold">Merchant ID</th>
+                <th className="px-6 py-4 font-semibold">Email</th>
+                <th className="px-6 py-4 font-semibold">Wallet balance</th>
+                <th className="px-6 py-4 font-semibold">Pending balance</th>
+                <th className="px-6 py-4 font-semibold">Active Status</th>
+                <th className="px-6 py-4 font-semibold">API Credentials</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-8">
+                    <RefreshCw className="animate-spin text-indigo-600 inline mr-2" size={18} /> Loading merchants...
+                  </td>
+                </tr>
+              ) : merchants.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-8 text-slate-400">No merchants created yet.</td>
+                </tr>
+              ) : (
+                merchants.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50">
+                    <td className="px-6 py-4 font-bold text-slate-800">{item.name}</td>
+                    <td className="px-6 py-4 font-semibold font-mono text-xs text-indigo-600">{item.merchant_id}</td>
+                    <td className="px-6 py-4 text-slate-600">{item.email}</td>
+                    <td className="px-6 py-4 font-bold text-slate-800">{parseFloat(item.wallet_balance).toFixed(2)} INR</td>
+                    <td className="px-6 py-4 font-semibold text-slate-500">{parseFloat(item.pending_balance).toFixed(2)} INR</td>
+                    <td className="px-6 py-4">
+                      <button onClick={() => handleToggleActive(item)}
+                              className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
+                                item.is_active ? 'bg-green-50 hover:bg-green-100 text-green-700 border-green-200' : 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200'
+                              }`}>
+                        {item.is_active ? 'ACTIVE' : 'DEACTIVATED'}
+                      </button>
+                    </td>
+                    <td className="px-6 py-4">
+                      <button onClick={() => setSelectedSecret(item)}
+                              className="text-xs font-bold text-indigo-600 hover:underline">
+                        Reveal Keys
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add Merchant Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setShowAddModal(false)}></div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-xl w-full relative z-10 shadow-2xl flex flex-col justify-between max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="font-bold text-slate-800 text-lg">Add New Merchant Client</h3>
+              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600 text-lg">×</button>
+            </div>
+
+            <form onSubmit={handleAddMerchant} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Company Name</label>
+                  <input type="text" value={name} onChange={e => setName(e.target.value)} required
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. RSPay Client Inc." />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Email Address</label>
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. admin@rspayclient.com" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Phone (Optional)</label>
+                  <input type="text" value={phone} onChange={e => setPhone(e.target.value)}
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. +91 99999 99999" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">IP Whitelist (Comma Separated)</label>
+                  <input type="text" value={ipWhitelist} onChange={e => setIpWhitelist(e.target.value)}
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. 127.0.0.1, 192.168.1.1" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Merchant notifyUrl</label>
+                  <input type="url" value={notifyUrl} onChange={e => setNotifyUrl(e.target.value)}
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="https://..." />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Merchant redirectUrl</label>
+                  <input type="url" value={redirectUrl} onChange={e => setRedirectUrl(e.target.value)}
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="https://..." />
+                </div>
+              </div>
+
+              {/* Login Profile */}
+              <div className="border-t border-slate-100 pt-4 space-y-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Initialize Portal Login Profile</h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1.5">Login Username / ID</label>
+                    <input type="text" value={loginUser} onChange={e => setLoginUser(e.target.value)} required
+                           className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. PAYNEX_M001" />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1.5">Login Password</label>
+                    <input type="text" value={loginPass} onChange={e => setLoginPass(e.target.value)} required
+                           className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="PayNexTempPassword123!" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex space-x-3 pt-4">
+                <button type="button" onClick={() => setShowAddModal(false)}
+                        className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 rounded-xl text-xs transition">Cancel</button>
+                <button type="submit"
+                        className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-xs transition shadow-lg shadow-indigo-600/10">Create Merchant</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Key Viewer Modal */}
+      {selectedSecret && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setSelectedSecret(null)}></div>
+          <div className="bg-slate-900 text-white border border-slate-800 rounded-2xl p-6 max-w-md w-full relative z-10 shadow-2xl space-y-4">
+            <h4 className="font-bold text-white text-base">API Credentials for {selectedSecret.name}</h4>
+            
+            <div className="space-y-3 text-xs leading-relaxed">
+              <div className="bg-slate-950 rounded-lg p-3 border border-slate-800">
+                <span className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">X-Api-Key (UUID)</span>
+                <p className="font-mono text-sm text-slate-200 select-all font-semibold mt-1">{selectedSecret.api_key}</p>
+              </div>
+
+              <div className="bg-slate-950 rounded-lg p-3 border border-slate-800">
+                <span className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">X-Api-Secret (Hex)</span>
+                <p className="font-mono text-sm text-amber-400 select-all font-semibold mt-1">{selectedSecret.api_secret}</p>
+              </div>
+              
+              <p className="text-[11px] text-slate-400 leading-normal bg-slate-950/50 p-2.5 border border-slate-800 rounded-lg">
+                Copy these keys immediately. The X-Api-Secret is stored securely in the PayNex database.
+              </p>
+            </div>
+            
+            <button onClick={() => setSelectedSecret(null)}
+                    className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-xs transition">
+              Close Credential Panel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminDeposits() {
+  const [deps, setDeps] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchAll = async () => {
+      try {
+        const data = await api.get('/admin-api/transactions/deposits/');
+        setDeps(data.results || data);
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchAll();
+  }, []);
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm text-slate-500">
+          <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
+            <tr>
+              <th className="px-6 py-4 font-semibold">Merchant Client</th>
+              <th className="px-6 py-4 font-semibold">Platform Order ID</th>
+              <th className="px-6 py-4 font-semibold">Merchant Order ID</th>
+              <th className="px-6 py-4 font-semibold">Amount</th>
+              <th className="px-6 py-4 font-semibold">Received</th>
+              <th className="px-6 py-4 font-semibold">Status</th>
+              <th className="px-6 py-4 font-semibold">UTR</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={7} className="text-center py-8">
+                  <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
+                </td>
+              </tr>
+            ) : deps.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="text-center py-8 text-slate-400">No deposits recorded.</td>
+              </tr>
+            ) : (
+              deps.map((item, idx) => (
+                <tr key={idx} className="hover:bg-slate-50/50">
+                  <td className="px-6 py-4 font-bold text-slate-800">{item.merchant_name} ({item.merchant_code})</td>
+                  <td className="px-6 py-4 font-semibold font-mono text-slate-700">{item.platform_order_id}</td>
+                  <td className="px-6 py-4 font-mono text-slate-500">{item.merchant_order_id}</td>
+                  <td className="px-6 py-4 text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4 text-slate-800 font-semibold text-green-600">{parseFloat(item.actual_amount).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4">
+                    <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
+                      item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
+                      item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
+                      'text-red-700 bg-red-50 border-red-200'
+                    }`}>
+                      {item.status}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function AdminWithdrawals() {
+  const [wds, setWds] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchAll = async () => {
+      try {
+        const data = await api.get('/admin-api/transactions/withdrawals/');
+        setWds(data.results || data);
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchAll();
+  }, []);
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm text-slate-500">
+          <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
+            <tr>
+              <th className="px-6 py-4 font-semibold">Merchant Client</th>
+              <th className="px-6 py-4 font-semibold">Platform Order ID</th>
+              <th className="px-6 py-4 font-semibold">Payee bank details</th>
+              <th className="px-6 py-4 font-semibold">Amount</th>
+              <th className="px-6 py-4 font-semibold">Status</th>
+              <th className="px-6 py-4 font-semibold">UTR</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={6} className="text-center py-8">
+                  <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
+                </td>
+              </tr>
+            ) : wds.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
+              </tr>
+            ) : (
+              wds.map((item, idx) => (
+                <tr key={idx} className="hover:bg-slate-50/50">
+                  <td className="px-6 py-4 font-bold text-slate-800">{item.merchant_name} ({item.merchant_code})</td>
+                  <td className="px-6 py-4 font-semibold font-mono text-slate-700">{item.platform_order_id}</td>
+                  <td className="px-6 py-4 text-xs space-y-1 text-slate-700">
+                    <p className="font-semibold text-slate-800">{item.account_name}</p>
+                    <p className="font-mono text-[10px] text-slate-500">Acc: {item.account_number} | IFSC: {item.ifsc_code}</p>
+                  </td>
+                  <td className="px-6 py-4 text-slate-800 font-semibold">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4">
+                    <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
+                      item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
+                      item.status === 'PROCESSING' || item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
+                      'text-red-700 bg-red-50 border-red-200'
+                    }`}>
+                      {item.status}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function AdminSettings() {
+  const [config, setConfig] = useState(null);
+  const [loading, setLoading] = useState(true);
+  
+  // Fields
+  const [platformName, setPlatformName] = useState('');
+  const [supportEmail, setSupportEmail] = useState('');
+  const [rspayMchId, setRspayMchId] = useState('');
+  const [rspaySecret, setRspaySecret] = useState('');
+  const [rspayBaseUrl, setRspayBaseUrl] = useState('https://api.rs-pay.cc');
+
+  useEffect(() => {
+    const fetchConfig = async () => {
+      try {
+        const data = await api.get('/admin-api/platform-config/');
+        setConfig(data);
+        setPlatformName(data.platform_name);
+        setSupportEmail(data.support_email);
+        setRspayMchId(data.rspay_merchant_id || '');
+        setRspaySecret(data.rspay_secret_key || '');
+        setRspayBaseUrl(data.rspay_base_url || 'https://api.rs-pay.cc');
+      } catch (err) {
+        notify(err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchConfig();
+  }, []);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const payload = {
+        platform_name: platformName,
+        support_email: supportEmail,
+        rspay_merchant_id: rspayMchId,
+        rspay_secret_key: rspaySecret,
+        rspay_base_url: rspayBaseUrl
+      };
+      await api.post('/admin-api/platform-config/', payload);
+      notify('Platform configs updated successfully!');
+    } catch (err) {
+      notify(err.message || 'Config update failed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading && !config) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <RefreshCw className="animate-spin text-indigo-600" size={32} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6">
+      <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
+        <h3 className="font-bold text-slate-800 text-lg mb-1.5">Aggregation Gateway settings</h3>
+        <p className="text-xs text-slate-400 leading-relaxed mb-6">
+          Configure platform credentials and link with the upstream payment processor (RSPay). Use custom URLs for simulation modes.
+        </p>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">Platform Brand Name</label>
+              <input type="text" value={platformName} onChange={e => setPlatformName(e.target.value)} required
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">Support Email</label>
+              <input type="email" value={supportEmail} onChange={e => setSupportEmail(e.target.value)} required
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-4 space-y-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Upstream Processor (RSPay) configuration</h4>
+            
+            <div className="border border-indigo-100 bg-indigo-50/50 rounded-xl p-4 text-xs text-indigo-800 leading-relaxed">
+              <span className="font-bold">Sandbox/Simulator Trigger Notice:</span>
+              <p className="mt-0.5">Leave the RSPay Merchant ID or Secret Key empty, or set the Upstream Base URL to pointing locally, to activate our built-in Sandbox Cashier. This routes checkout endpoints to the simulator automatically!</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">RSPay Merchant ID</label>
+              <input type="text" value={rspayMchId} onChange={e => setRspayMchId(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. MerchantTest01" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">RSPay Secret Key</label>
+              <input type="text" value={rspaySecret} onChange={e => setRspaySecret(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. 7f1fce68225f4a40bcc794bd48ecc127" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">RSPay Base API URL</label>
+              <input type="text" value={rspayBaseUrl} onChange={e => setRspayBaseUrl(e.target.value)} required
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+          </div>
+
+          <button type="submit" disabled={loading}
+                  class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 px-4 rounded-xl text-xs transition shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
+            {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Save Configurations</span>}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+
+// =====================================================================
+// MAIN ROUTING BOOTSTRAP
+// =====================================================================
+function App() {
+  return (
+    <Router>
+      <div className="min-h-screen bg-slate-50">
+        <Routes>
+          {/* Main landing portal */}
+          <Route path="/" element={<LandingPage />} />
+          
+          {/* Merchant portal paths */}
+          <Route path="/merchant/login" element={<MerchantLogin />} />
+          <Route path="/merchant/*" element={<MerchantLayout />} />
+
+          {/* Admin panel paths */}
+          <Route path="/admin/login" element={<AdminLogin />} />
+          <Route path="/admin/*" element={<AdminLayout />} />
+          
+          {/* Wildcard redirect */}
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+        
+        {/* Unified premium custom toast */}
+        <ToastContainer />
+      </div>
+    </Router>
+  );
+}
+
+export default App;
