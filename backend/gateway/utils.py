@@ -69,7 +69,7 @@ class RSPayClient:
         
         logger.info(f"RSPay Request to {url}: {data}")
         try:
-            response = requests.post(url, json=data, headers=headers, timeout=15)
+            response = requests.post(url, json=data, headers=headers, timeout=5)
             response.raise_for_status()
             res_json = response.json()
             logger.info(f"RSPay Response from {url}: {res_json}")

@@ -1489,6 +1489,30 @@ function AdminDashboard() {
     );
   }
 
+  if (!stats) {
+    return (
+      <div className="bg-white border border-slate-200 p-8 rounded-2xl text-center text-slate-500 shadow-sm max-w-lg mx-auto mt-12 space-y-4">
+        <div className="w-12 h-12 bg-red-100 border border-red-200 rounded-full flex items-center justify-center text-red-600 mx-auto">
+          <AlertCircle size={24} />
+        </div>
+        <h4 className="font-bold text-slate-800 text-lg">Unable to Load Platform Statistics</h4>
+        <p className="text-xs text-slate-400 leading-relaxed max-w-sm mx-auto">
+          The server took too long to query the upstream payment processor (RSPay) or returned a gateway timeout error. Verify your RSPay API Credentials in Platform Settings.
+        </p>
+        <div className="pt-2 flex justify-center space-x-3">
+          <Link to="/admin/settings" className="bg-slate-800 hover:bg-slate-700 text-white text-xs px-4 py-2.5 rounded-xl font-semibold transition">
+            Go to Settings
+          </Link>
+          <button onClick={() => window.location.reload()} 
+                  className="bg-indigo-600 hover:bg-indigo-750 text-white text-xs px-4 py-2.5 rounded-xl font-semibold transition flex items-center space-x-1.5">
+            <RefreshCw size={12} />
+            <span>Reload Page</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       {/* Platform Aggregations Row */}
