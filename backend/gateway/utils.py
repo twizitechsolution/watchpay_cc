@@ -107,7 +107,7 @@ class RSPayClient:
                     ipv4_addr = addr_info[0][4][0]
                     port_str = f":{parsed.port}" if parsed.port else ""
                     target_url = f"{parsed.scheme}://{ipv4_addr}{port_str}{parsed.path}"
-                    headers['Host'] = hostname
+                    headers['Host'] = f"{hostname}{port_str}"
                     logger.info(f"Dynamically resolved {hostname} to IPv4: {ipv4_addr} (bypassed IPv6 virtual routing)")
         except Exception as resolve_err:
             logger.warning(f"Failed IPv4 dynamic DNS resolution: {resolve_err}. Using standard URL.")
