@@ -126,7 +126,7 @@ class PublicDepositCreateView(APIView):
         )
         
         # Resilient Outbound Fallback to Sandbox Simulator on live failure (e.g. signature error)
-        if rspay_res.get('status') != '200' or 'data' not in rspay_res:
+        if str(rspay_res.get('status')) != '200' or 'data' not in rspay_res:
             msg = rspay_res.get('message', 'create order error')
             logger.warning(f"[FALLBACK] Live RSPay deposit creation failed: {msg}. Automatically falling back to local Sandbox cashier simulator to ensure payment flow continues!")
             
@@ -145,7 +145,7 @@ class PublicDepositCreateView(APIView):
                 currency=currency
             )
             
-        if rspay_res.get('status') == '200' and 'data' in rspay_res:
+        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
             res_data = rspay_res['data']
             rspay_order_id = res_data.get('orderId')
             pay_url = res_data.get('payUrl')
@@ -289,7 +289,7 @@ class PublicPayoutCreateView(APIView):
         )
         
         # Resilient Outbound Fallback to Sandbox Simulator on live failure (e.g. signature error)
-        if rspay_res.get('status') != '200' or 'data' not in rspay_res:
+        if str(rspay_res.get('status')) != '200' or 'data' not in rspay_res:
             msg = rspay_res.get('message', 'create order error')
             logger.warning(f"[FALLBACK] Live RSPay payout creation failed: {msg}. Automatically falling back to local Sandbox payout simulator to ensure payment flow continues!")
             
@@ -309,7 +309,7 @@ class PublicPayoutCreateView(APIView):
                 currency=currency
             )
         
-        if rspay_res.get('status') == '200' and 'data' in rspay_res:
+        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
             res_data = rspay_res['data']
             
             # Update order details
@@ -776,7 +776,7 @@ class MerchantWithdrawalRequestView(APIView):
             ifscCode=ifsc_code
         )
         
-        if rspay_res.get('status') == '200' and 'data' in rspay_res:
+        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
             res_data = rspay_res['data']
             order.rspay_order_id = res_data.get('orderId')
             order.status = 'PROCESSING'
@@ -895,7 +895,7 @@ class MerchantTestDepositView(APIView):
         logger.info(f"[RSPAY DEBUG] RSPay Response: {rspay_res}")
         
         # Resilient Outbound Fallback to Sandbox Simulator on live failure (e.g. signature error)
-        if rspay_res.get('status') != '200' or 'data' not in rspay_res:
+        if str(rspay_res.get('status')) != '200' or 'data' not in rspay_res:
             msg = rspay_res.get('message', 'create order error')
             logger.warning(f"[FALLBACK] Test deposit creation failed: {msg}. Falling back to Sandbox cashier simulator.")
             
@@ -913,7 +913,7 @@ class MerchantTestDepositView(APIView):
                 currency="INR"
             )
             
-        if rspay_res.get('status') == '200' and 'data' in rspay_res:
+        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
             res_data = rspay_res['data']
             rspay_order_id = res_data.get('orderId')
             pay_url = res_data.get('payUrl')
