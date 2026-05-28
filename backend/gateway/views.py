@@ -477,7 +477,7 @@ def rspay_deposit_webhook(request):
             
             log.response_sent = "success"
             log.save()
-            return Response("success")
+            return HttpResponse("success", content_type="text/plain")
             
     except DepositOrder.DoesNotExist:
         log.response_sent = f"Order {platform_order_id} not found"
@@ -561,7 +561,7 @@ def rspay_payout_webhook(request):
             
             log.response_sent = "success"
             log.save()
-            return Response("success")
+            return HttpResponse("success", content_type="text/plain")
             
     except WithdrawalOrder.DoesNotExist:
         log.response_sent = f"Order {platform_order_id} not found"
