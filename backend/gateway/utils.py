@@ -63,8 +63,30 @@ class RSPayClient:
         url = f"{self.base_url}{path}"
         # Inject merchantId into data
         data['merchantId'] = self.merchant_id
+        
+        # Build signing string and log for debug
+        filtered = {k: v for k, v in data.items() if k != 'sign'}
+        valid_params = {}
+        for k, v in filtered.items():
+            if v is not None:
+                v_str = str(v).strip()
+                if v_str != '' and v_str.lower() != 'none' and v_str.lower() != 'null':
+                    valid_params[k] = v_str
+        sorted_keys = sorted(valid_params.keys())
+        joined = "&".join([f"{k}={valid_params[k]}" for k in sorted_keys])
+        string_to_sign = f"{joined}&key={self.secret_key}"
+        
         # Generate signature
-        data['sign'] = generate_signature(data, self.secret_key)
+        sign_val = generate_signature(data, self.secret_key)
+        # Exception: Balance API (/apii/bal) -> UPPERCASE hex output
+        if path == '/apii/bal':
+            sign_val = sign_val.upper()
+        data['sign'] = sign_val
+        
+        logger.info(f"[RSPAY DEBUG] Endpoint: {path}")
+        logger.info(f"[RSPAY DEBUG] Payload: {data}")
+        logger.info(f"[RSPAY DEBUG] Sign String: {string_to_sign}")
+        logger.info(f"[RSPAY DEBUG] Generated Sign: {sign_val}")
         
         headers = {
             'Content-Type': 'application/json'
@@ -91,12 +113,11 @@ class RSPayClient:
             logger.warning(f"Failed IPv4 dynamic DNS resolution: {resolve_err}. Using standard URL.")
             target_url = url
             
-        logger.info(f"RSPay Request to {target_url} (Host: {headers.get('Host', 'default')}): {data}")
         try:
             response = requests.post(target_url, json=data, headers=headers, timeout=5, verify=False)
             response.raise_for_status()
             res_json = response.json()
-            logger.info(f"RSPay Response from {url}: {res_json}")
+            logger.info(f"[RSPAY DEBUG] RSPay Response: {res_json}")
             return res_json
         except Exception as e:
             logger.error(f"RSPay Request failed: {e}")
@@ -118,10 +139,9 @@ class RSPayClient:
         }
         return self._post('/apii/in/createOrder', payload)
 
-    def create_payout_order(self, amount, merchant_order_id, notify_url, accountName, accountNumber, ifscCode, payout_type=1, ext="payment", currency="INR"):
+    def create_payout_order(self, amount, merchant_order_id, notify_url, accountName, accountNumber, ifscCode, ext="payment", currency="INR"):
         """
         POST /apii/out/createOrder
-        payout_type: 1 = Bank Card, 2 = UPI
         """
         payload = {
             "amount": f"{amount:.2f}" if isinstance(amount, (int, float)) else str(amount),
@@ -130,7 +150,7 @@ class RSPayClient:
             "accountName": str(accountName),
             "accountNumber": str(accountNumber),
             "ifscCode": str(ifscCode),
-            "type": int(payout_type),
+            "type": 1, # Hardcoded payout type = 1
             "paymentCurrency": currency,
             "ext": str(ext)
         }

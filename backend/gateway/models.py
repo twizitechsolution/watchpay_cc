@@ -90,6 +90,7 @@ class DepositOrder(models.Model):
     ext = models.CharField(max_length=256, blank=True, null=True)
     user_name = models.CharField(max_length=128)
     notify_url = models.URLField(max_length=256)
+    is_test = models.BooleanField(default=False)
     
     rspay_callback_raw = models.JSONField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)

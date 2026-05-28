@@ -8,7 +8,8 @@ from .views import (
     MerchantLoginView, MerchantDashboardSummaryView,
     MerchantDepositListView, MerchantWithdrawalListView,
     MerchantWithdrawalRequestView, MerchantCredentialsView,
-    MerchantCredentialsRegenerateView,
+    MerchantCredentialsRegenerateView, MerchantTestDepositView,
+    MerchantDepositStatusView,
     AdminDashboardStatsView, MerchantViewSet,
     AdminDepositsListView, AdminWithdrawalsListView,
     AdminRSPayBalanceView, AdminRSPayTestConnectionView, PlatformConfigView,
@@ -42,6 +43,8 @@ urlpatterns = [
     path('merchant/withdraw/request', MerchantWithdrawalRequestView.as_view(), name='merchant-withdraw-request'),
     path('merchant/api-credentials', MerchantCredentialsView.as_view(), name='merchant-credentials'),
     path('merchant/api-credentials/regenerate', MerchantCredentialsRegenerateView.as_view(), name='merchant-credentials-regenerate'),
+    path('merchant/test-deposit/', MerchantTestDepositView.as_view(), name='merchant-test-deposit'),
+    path('merchant/deposit/status/', MerchantDepositStatusView.as_view(), name='merchant-deposit-status'),
 
     # 4. Super Admin Panel endpoints
     path('admin-api/dashboard', AdminDashboardStatsView.as_view(), name='admin-dashboard'),

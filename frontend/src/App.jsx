@@ -441,6 +441,67 @@ function MerchantDashboard() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [recentDeposits, setRecentDeposits] = useState([]);
+  const [testAmount, setTestAmount] = useState("100.00");
+  const [testOrder, setTestOrder] = useState(null); // stores { payUrl, merchantOrderId, orderId, amount }
+  const [testStatus, setTestStatus] = useState(null); // 'PENDING', 'SUCCESS', 'FAILED', 'EXPIRED'
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  useEffect(() => {
+    let intervalId = null;
+    if (testOrder && testStatus === 'PENDING') {
+      let count = 0;
+      intervalId = setInterval(async () => {
+        count += 1;
+        if (count > 36) { // 3 minutes maximum (36 * 5 = 180s)
+          clearInterval(intervalId);
+          setTestStatus('EXPIRED');
+          notify('Test payment link expired (timeout after 3 minutes)', 'warning');
+          return;
+        }
+        try {
+          const res = await api.get(`/merchant/deposit/status/?id=${testOrder.merchantOrderId}`);
+          if (res.status === 'SUCCESS') {
+            setTestStatus('SUCCESS');
+            notify('✅ Payment received! Wallet balance updated.', 'success');
+            // Fetch updated summary to refresh wallet balance display in real time without reloading the page
+            const sumData = await api.get('/merchant/dashboard/summary');
+            setSummary(sumData);
+            
+            // Also fetch recent deposits to update table
+            const deps = await api.get('/merchant/deposits/?page=1');
+            setRecentDeposits(deps.results ? deps.results.slice(0, 5) : []);
+            
+            clearInterval(intervalId);
+          } else if (res.status === 'FAILED') {
+            setTestStatus('FAILED');
+            notify('❌ Payment failed or cancelled.', 'error');
+            clearInterval(intervalId);
+          }
+        } catch (err) {
+          console.error("Polling status error:", err);
+        }
+      }, 5000);
+    }
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [testOrder, testStatus]);
+
+  const handleGenerateTestLink = async () => {
+    setIsGenerating(true);
+    setTestOrder(null);
+    setTestStatus(null);
+    try {
+      const res = await api.post('/merchant/test-deposit/', { amount: testAmount });
+      setTestOrder(res);
+      setTestStatus('PENDING');
+      notify('Test payment link generated successfully!', 'success');
+    } catch (err) {
+      notify(err.message || 'Failed to generate test payment link', 'error');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
 
   useEffect(() => {
     const fetchSummary = async () => {
@@ -537,24 +598,80 @@ function MerchantDashboard() {
           </div>
         </div>
 
-        {/* Local Sandbox simulation helper */}
-        <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-2xl shadow-xl text-white flex flex-col justify-between">
-          <div>
-            <span className="text-[10px] font-semibold uppercase text-orange-400 tracking-widest bg-orange-950/60 border border-orange-900/50 px-2 py-0.5 rounded-md">Developer sandbox</span>
-            <h3 className="text-lg font-bold text-white mt-4">Local Payment Gateway Tester</h3>
-            <p className="text-xs text-slate-400 leading-relaxed mt-2.5">
-              PayNex features a built-in sandbox. Trigger simulated callbacks synchronously to credit your wallet balance immediately without waiting.
+        {/* Test RSPay Connection card */}
+        <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl text-white flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="flex items-center space-x-2">
+              <span className="text-[10px] font-semibold uppercase text-orange-400 tracking-widest bg-orange-950/60 border border-orange-900/50 px-2 py-0.5 rounded-md">Step 4: RSPay test</span>
+              <span className="flex h-2 w-2 relative">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+              </span>
+            </div>
+            
+            <h3 className="text-base font-bold text-white flex items-center"><Activity size={16} className="mr-2 text-orange-500" /> Test RSPay Integration</h3>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Verify your end-to-end payment gateway setup instantly. Generates a simulated checkout order to test real-time wallet credits.
             </p>
-          </div>
+            
+            {/* Input field */}
+            <div className="space-y-1.5">
+              <label className="text-[9px] text-slate-400 uppercase font-medium">Amount (INR)</label>
+              <input type="number" value={testAmount} onChange={e => setTestAmount(e.target.value)}
+                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-semibold text-white font-mono focus:border-orange-500 focus:outline-none transition" />
+            </div>
 
-          <div className="bg-slate-950/80 rounded-xl p-3 border border-slate-800/80 my-4 text-xs font-mono text-amber-400 leading-relaxed truncate">
-            GET /mock/cashier/&lt;platform_order_id&gt;/
-          </div>
+            <button onClick={handleGenerateTestLink} disabled={isGenerating}
+                    className="w-full bg-orange-500 hover:bg-orange-600 disabled:bg-orange-800 font-bold text-xs text-white py-3 rounded-xl shadow-lg transition flex items-center justify-center space-x-1.5">
+              {isGenerating ? <RefreshCw className="animate-spin" size={13} /> : <Activity className="animate-pulse" size={13} />}
+              <span>Generate Test Payment Link</span>
+            </button>
 
-          <Link to="/merchant/guide"
-                className="w-full bg-orange-500 hover:bg-orange-600 text-center font-bold text-sm text-white py-3 rounded-xl shadow-lg transition">
-            Open Integration Guide
-          </Link>
+            {testOrder && (
+              <div className="border-t border-slate-800/80 pt-4 space-y-3.5 text-xs">
+                <div className="bg-slate-950/80 rounded-xl p-3 border border-slate-850 space-y-1.5 font-mono">
+                  <div className="flex justify-between items-center text-[10px] text-slate-500">
+                    <span>ORDER ID:</span>
+                    <button onClick={() => { navigator.clipboard.writeText(testOrder.merchantOrderId); notify('Order ID copied!'); }} 
+                            className="text-orange-400 hover:underline">Copy</button>
+                  </div>
+                  <p className="text-white text-xs font-semibold">{testOrder.merchantOrderId}</p>
+                </div>
+
+                <a href={testOrder.payUrl} target="_blank" rel="noopener noreferrer"
+                   className="w-full bg-slate-850 hover:bg-slate-800 border border-slate-700 text-center font-bold text-xs text-orange-400 py-2.5 rounded-xl shadow-sm transition flex items-center justify-center space-x-1">
+                  <span>Open RSPay Payment Page →</span>
+                </a>
+
+                <div className="flex items-center space-x-2 text-[10px] font-medium bg-slate-950/40 p-2.5 rounded-xl border border-slate-800/50">
+                  {testStatus === 'PENDING' && (
+                    <>
+                      <RefreshCw className="animate-spin text-amber-500" size={13} />
+                      <span className="text-amber-500 font-semibold">Status: ⏳ Waiting for payment...</span>
+                    </>
+                  )}
+                  {testStatus === 'SUCCESS' && (
+                    <>
+                      <CheckCircle className="text-green-500 animate-bounce" size={14} />
+                      <span className="text-green-400 font-semibold">Status: ✅ Payment received! +₹{testOrder.amount} added to wallet</span>
+                    </>
+                  )}
+                  {testStatus === 'FAILED' && (
+                    <>
+                      <AlertCircle className="text-red-500" size={14} />
+                      <span className="text-red-400 font-semibold">Status: ❌ Payment failed/cancelled.</span>
+                    </>
+                  )}
+                  {testStatus === 'EXPIRED' && (
+                    <>
+                      <AlertCircle className="text-slate-500" size={14} />
+                      <span className="text-slate-400 font-semibold">Status: ⏳ Test link expired.</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
