@@ -1461,3 +1461,203 @@ def render_mock_success(context):
     </html>
     """
     return HttpResponse(html)
+
+
+# =====================================================================
+# 4. EXTENSION VIEWS (UTR Supplement, UTR Check, Payout Receipt)
+# =====================================================================
+
+class PublicDepositBindUtrView(APIView):
+    authentication_classes = [MerchantAPIAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        merchant = request.auth
+        data = request.data
+
+        # 1. Verify Signature
+        if not verify_request_signature(data, merchant.api_secret):
+            return Response({
+                "status": "0",
+                "message": "requests not correct, not correct sign"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        merchant_order_id = data.get('merchant_order_id')
+        utr = data.get('utr')
+
+        if not all([merchant_order_id, utr]):
+            return Response({
+                "status": "0",
+                "message": "requests not correct"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            order = DepositOrder.objects.get(merchant=merchant, merchant_order_id=merchant_order_id)
+        except DepositOrder.DoesNotExist:
+            return Response({
+                "status": "0",
+                "message": "order not found"
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Determine RSPay endpoint details
+        config = PlatformConfig.get_solo()
+        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
+
+        if not config.rspay_merchant_id or not config.rspay_secret_key:
+            host = request.get_host()
+            rspay_base = f"http://{host}/mock/rspay"
+            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
+        else:
+            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
+
+        # Call upstream RSPay bind UTR endpoint
+        # Pass order.platform_order_id as the merchantOrderId RSPay expects!
+        rspay_res = rspay_client.bind_deposit_utr(order.platform_order_id, utr)
+
+        if rspay_res.get('status') == '200' or rspay_res.get('code') == 200:
+            order.utr = utr
+            order.save()
+            return Response({
+                "status": "1",
+                "message": "UTR bound successfully",
+                "upstream_response": rspay_res
+            })
+        else:
+            msg = rspay_res.get('message', 'bind UTR error')
+            return Response({
+                "status": "0",
+                "message": f"Upstream error: {msg}",
+                "upstream_response": rspay_res
+            }, status=status.HTTP_502_BAD_GATEWAY)
+
+
+class AdminRSPayCheckUtrView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        utr = request.data.get('utr')
+        if not utr:
+            return Response({"error": "UTR is required"}, status=400)
+
+        config = PlatformConfig.get_solo()
+        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
+
+        if not config.rspay_merchant_id or not config.rspay_secret_key:
+            host = request.get_host()
+            rspay_base = f"http://{host}/mock/rspay"
+            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
+        else:
+            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
+
+        rspay_res = rspay_client.check_utr_status(utr)
+        return Response(rspay_res)
+
+
+class AdminRSPayReceiptView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request, merchant_order_id):
+        # Locate the withdrawal order (by our platform order ID)
+        order = get_object_or_404(WithdrawalOrder, platform_order_id=merchant_order_id)
+
+        config = PlatformConfig.get_solo()
+        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
+
+        if not config.rspay_merchant_id or not config.rspay_secret_key:
+            host = request.get_host()
+            rspay_base = f"http://{host}/mock/rspay"
+            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
+        else:
+            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
+
+        # Call dfOuterPZ with platform_order_id as the merchantOrderId
+        rspay_res = rspay_client.get_payout_receipt(order.platform_order_id)
+        return Response(rspay_res)
+
+
+# =====================================================================
+# 5. MOCK SIMULATOR ENDPOINTS FOR NEW API EXTENSIONS
+# =====================================================================
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_bind_utr(request):
+    """
+    Mock endpoint for POST /apii/in/utr/bu
+    """
+    data = request.data
+    secret = "MOCK_SECRET_KEY"
+    if not verify_request_signature(data, secret):
+        return JsonResponse({"status": 0, "message": "requests not correct, not correct sign"}, status=200)
+    
+    merchant_order_id = data.get('merchantOrderId')
+    utr = data.get('utr')
+    
+    if not merchant_order_id or not utr:
+        return JsonResponse({"status": 0, "message": "requests not correct"}, status=200)
+        
+    return JsonResponse({
+        "status": "200",
+        "message": "success",
+        "data": {
+            "merchantOrderId": merchant_order_id,
+            "utr": utr,
+            "state": "bound"
+        }
+    })
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_check_utr(request):
+    """
+    Mock endpoint for POST /apii/in/utr/cha
+    """
+    data = request.data
+    secret = "MOCK_SECRET_KEY"
+    if not verify_request_signature(data, secret):
+        return JsonResponse({"status": 0, "message": "requests not correct, not correct sign"}, status=200)
+        
+    utr = data.get('utr')
+    if not utr:
+        return JsonResponse({"status": 0, "message": "requests not correct"}, status=200)
+        
+    return JsonResponse({
+        "status": "200",
+        "message": "success",
+        "data": {
+            "utr": utr,
+            "state": 1,  # 1: successful, 2: processing, 3: failed
+            "amount": 200.00,
+            "paymentCurrency": "INR"
+        }
+    })
+
+
+@csrf_exempt
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def mock_rspay_receipt(request):
+    """
+    Mock endpoint for POST /apii/dfOuterPZ
+    """
+    data = request.data
+    secret = "MOCK_SECRET_KEY"
+    if not verify_request_signature(data, secret):
+        return JsonResponse({"code": 0, "msg": "requests not correct, not correct sign"}, status=200)
+        
+    merchant_order_id = data.get('merchantOrderId')
+    if not merchant_order_id:
+        return JsonResponse({"code": 0, "msg": "requests not correct"}, status=200)
+        
+    return JsonResponse({
+        "code": 200,
+        "msg": "success",
+        "data": {
+            "merchantOrderId": merchant_order_id,
+            "receiptUrl": "https://api.rs-pay.cc/pz/sample_slip.png",
+            "state": 1
+        }
+    })

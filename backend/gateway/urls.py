@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     PublicDepositCreateView, PublicPayoutCreateView,
     PublicDepositQueryView, PublicPayoutQueryView,
+    PublicDepositBindUtrView,
     rspay_deposit_webhook, rspay_payout_webhook,
     MerchantLoginView, MerchantDashboardSummaryView,
     MerchantDepositListView, MerchantWithdrawalListView,
@@ -11,9 +12,11 @@ from .views import (
     AdminDashboardStatsView, MerchantViewSet,
     AdminDepositsListView, AdminWithdrawalsListView,
     AdminRSPayBalanceView, AdminRSPayTestConnectionView, PlatformConfigView,
+    AdminRSPayCheckUtrView, AdminRSPayReceiptView,
     mock_rspay_create_deposit, mock_rspay_create_payout,
     mock_rspay_balance, mock_cashier_page,
-    mock_rspay_query_deposit, mock_rspay_query_payout
+    mock_rspay_query_deposit, mock_rspay_query_payout,
+    mock_rspay_bind_utr, mock_rspay_check_utr, mock_rspay_receipt
 )
 
 router = DefaultRouter()
@@ -25,6 +28,7 @@ urlpatterns = [
     path('api/v1/payout/create', PublicPayoutCreateView.as_view(), name='api-payout-create'),
     path('api/v1/pay/query', PublicDepositQueryView.as_view(), name='api-pay-query'),
     path('api/v1/payout/query', PublicPayoutQueryView.as_view(), name='api-payout-query'),
+    path('api/v1/pay/bind-utr', PublicDepositBindUtrView.as_view(), name='api-pay-bind-utr'),
 
     # 2. Upstream RSPay Webhooks
     path('webhook/rspay/deposit/', rspay_deposit_webhook, name='webhook-rspay-deposit'),
@@ -45,6 +49,8 @@ urlpatterns = [
     path('admin-api/transactions/withdrawals/', AdminWithdrawalsListView.as_view(), name='admin-all-withdrawals'),
     path('admin-api/rspay/balance', AdminRSPayBalanceView.as_view(), name='admin-rspay-balance'),
     path('admin-api/rspay/test-connection', AdminRSPayTestConnectionView.as_view(), name='admin-rspay-test-connection'),
+    path('admin-api/rspay/check-utr', AdminRSPayCheckUtrView.as_view(), name='admin-rspay-check-utr'),
+    path('admin-api/rspay/receipt/<str:merchant_order_id>', AdminRSPayReceiptView.as_view(), name='admin-rspay-receipt'),
     path('admin-api/platform-config/', PlatformConfigView.as_view(), name='admin-platform-config'),
     
     # Register Merchant ViewSet CRUD patterns
@@ -56,5 +62,8 @@ urlpatterns = [
     path('mock/rspay/apii/in/queryOrder', mock_rspay_query_deposit, name='mock-rspay-query-deposit'),
     path('mock/rspay/apii/out/queryOrder', mock_rspay_query_payout, name='mock-rspay-query-payout'),
     path('mock/rspay/apii/bal', mock_rspay_balance, name='mock-rspay-balance'),
+    path('mock/rspay/apii/in/utr/bu', mock_rspay_bind_utr, name='mock-rspay-bind-utr'),
+    path('mock/rspay/apii/in/utr/cha', mock_rspay_check_utr, name='mock-rspay-check-utr'),
+    path('mock/rspay/apii/dfOuterPZ', mock_rspay_receipt, name='mock-rspay-receipt'),
     path('mock/cashier/<str:platform_order_id>/', mock_cashier_page, name='mock-cashier-page'),
 ]

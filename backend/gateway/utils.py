@@ -118,9 +118,10 @@ class RSPayClient:
         }
         return self._post('/apii/in/createOrder', payload)
 
-    def create_payout_order(self, amount, merchant_order_id, notify_url, accountName, accountNumber, ifscCode, ext="payment", currency="INR"):
+    def create_payout_order(self, amount, merchant_order_id, notify_url, accountName, accountNumber, ifscCode, payout_type=1, ext="payment", currency="INR"):
         """
         POST /apii/out/createOrder
+        payout_type: 1 = Bank Card, 2 = UPI
         """
         payload = {
             "amount": f"{amount:.2f}" if isinstance(amount, (int, float)) else str(amount),
@@ -129,7 +130,7 @@ class RSPayClient:
             "accountName": str(accountName),
             "accountNumber": str(accountNumber),
             "ifscCode": str(ifscCode),
-            "type": 1, # Fixed at 1 for bank card payouts
+            "type": int(payout_type),
             "paymentCurrency": currency,
             "ext": str(ext)
         }
@@ -161,3 +162,34 @@ class RSPayClient:
             "timestamp": str(timestamp)
         }
         return self._post('/apii/bal', payload)
+
+    def bind_deposit_utr(self, merchant_order_id, utr):
+        """
+        POST /apii/in/utr/bu
+        Submits/binds a UTR number for a pending deposit order.
+        """
+        payload = {
+            "merchantOrderId": str(merchant_order_id),
+            "utr": str(utr)
+        }
+        return self._post('/apii/in/utr/bu', payload)
+
+    def check_utr_status(self, utr):
+        """
+        POST /apii/in/utr/cha
+        Query status of a UTR number.
+        """
+        payload = {
+            "utr": str(utr)
+        }
+        return self._post('/apii/in/utr/cha', payload)
+
+    def get_payout_receipt(self, merchant_order_id):
+        """
+        POST /apii/dfOuterPZ
+        Fetches payment proof slips / vouchers.
+        """
+        payload = {
+            "merchantOrderId": str(merchant_order_id)
+        }
+        return self._post('/apii/dfOuterPZ', payload)
