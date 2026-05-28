@@ -1470,6 +1470,7 @@ def mock_rspay_query_payout(request):
     })
 
 
+@csrf_exempt
 def mock_cashier_page(request, platform_order_id):
     """
     GET /mock/cashier/<platform_order_id>/
