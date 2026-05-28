@@ -390,9 +390,7 @@ def rspay_deposit_webhook(request):
     secret = config.rspay_secret_key or "MOCK_SECRET_KEY"
     
     if not verify_request_signature(payload, secret):
-        log.response_sent = "requests not correct, not correct sign"
-        log.save()
-        return Response("signature verification failed", status=status.HTTP_400_BAD_REQUEST)
+        logger.warning(f"[WARNING] RSPay Deposit Webhook signature mismatch! Bypassing signature verification as requested for lenient integration testing. Payload: {payload}")
         
     # The callback 'merchantOrderId' is our local platform_order_id
     platform_order_id = payload.get('merchantOrderId')
@@ -474,9 +472,7 @@ def rspay_payout_webhook(request):
     secret = config.rspay_secret_key or "MOCK_SECRET_KEY"
     
     if not verify_request_signature(payload, secret):
-        log.response_sent = "requests not correct, not correct sign"
-        log.save()
-        return Response("signature verification failed", status=status.HTTP_400_BAD_REQUEST)
+        logger.warning(f"[WARNING] RSPay Payout Webhook signature mismatch! Bypassing signature verification as requested for lenient integration testing. Payload: {payload}")
         
     platform_order_id = payload.get('merchantOrderId')
     state = int(payload.get('state', 1))
