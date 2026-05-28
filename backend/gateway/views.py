@@ -408,6 +408,52 @@ class PublicPayoutQueryView(APIView):
 # 2. UPSTREAM RSPAY WEBHOOK HANDLERS (Verify platform RSPay credentials)
 # =====================================================================
 
+def process_deposit_callback_data(payload: dict) -> str:
+    """
+    Core business logic to process a signed RSPay deposit callback.
+    Shared between the real webhook handler and the mock cashier local simulator
+    to prevent out-of-band loopback HTTP requests and avoid SQLite database locks.
+    """
+    platform_order_id = payload.get('merchantOrderId')
+    state = int(payload.get('state', 1))
+    actual_amount = Decimal(str(payload.get('actualAmount', payload.get('amount', 0.00))))
+    utr = payload.get('utr', '')
+    
+    with transaction.atomic():
+        order = DepositOrder.objects.select_for_update().get(platform_order_id=platform_order_id)
+        
+        # Prevent double crediting or duplicate processing
+        if order.status not in ('SUCCESS', 'PARTIAL'):
+            merchant = Merchant.objects.select_for_update().get(id=order.merchant.id)
+            
+            # Update status (1=SUCCESS, 2=PROCESSING, 3=FAILED, 4=PARTIAL)
+            if state in (1, 4):
+                # Credit Merchant wallet
+                merchant.wallet_balance += actual_amount
+                merchant.save()
+                
+                order.status = 'SUCCESS' if state == 1 else 'PARTIAL'
+            elif state == 3:
+                order.status = 'FAILED'
+            
+            order.actual_amount = actual_amount
+            order.utr = utr
+            order.completed_at = timezone.now()
+            order.rspay_callback_raw = payload
+            order.save()
+            
+            # Trigger Async Callback Forwarder to Merchant
+            try:
+                from .tasks import forward_deposit_webhook
+                forward_deposit_webhook.delay(order.id)
+            except Exception as task_err:
+                logger.error(f"Failed to queue Celery task, executing sync: {task_err}")
+                from .tasks import forward_deposit_webhook_sync
+                forward_deposit_webhook_sync(order.id)
+                
+    return "success"
+
+
 @csrf_exempt
 @api_view(['POST'])
 @permission_classes([AllowAny])
@@ -433,53 +479,14 @@ def rspay_deposit_webhook(request):
     if not verify_request_signature(payload, secret):
         logger.warning(f"[WARNING] RSPay Deposit Webhook signature mismatch! Bypassing signature verification as requested for lenient integration testing. Payload: {payload}")
         
-    # The callback 'merchantOrderId' is our local platform_order_id
-    platform_order_id = payload.get('merchantOrderId')
-    state = int(payload.get('state', 1))
-    actual_amount = Decimal(str(payload.get('actualAmount', payload.get('amount', 0.00))))
-    utr = payload.get('utr', '')
-    
     try:
-        # 3. Update DB atomically
-        with transaction.atomic():
-            order = DepositOrder.objects.select_for_update().get(platform_order_id=platform_order_id)
-            
-            # Prevent double crediting or duplicate processing
-            if order.status not in ('SUCCESS', 'PARTIAL'):
-                merchant = Merchant.objects.select_for_update().get(id=order.merchant.id)
-                
-                # Update status (1=SUCCESS, 2=PROCESSING, 3=FAILED, 4=PARTIAL)
-                if state in (1, 4):
-                    # Credit Merchant wallet
-                    merchant.wallet_balance += actual_amount
-                    merchant.save()
-                    
-                    order.status = 'SUCCESS' if state == 1 else 'PARTIAL'
-                elif state == 3:
-                    order.status = 'FAILED'
-                
-                order.actual_amount = actual_amount
-                order.utr = utr
-                order.completed_at = timezone.now()
-                order.rspay_callback_raw = payload
-                order.save()
-                
-                # 4. Trigger Async Callback Forwarder to Merchant
-                # For safety and easy immediate local setups, check Celery
-                try:
-                    from .tasks import forward_deposit_webhook
-                    forward_deposit_webhook.delay(order.id)
-                except Exception as task_err:
-                    logger.error(f"Failed to queue Celery task, executing sync: {task_err}")
-                    # Local fallback sync trigger in case redis isn't active
-                    from .tasks import forward_deposit_webhook_sync
-                    forward_deposit_webhook_sync(order.id)
-            
-            log.response_sent = "success"
-            log.save()
-            return HttpResponse("success", content_type="text/plain")
-            
+        res_str = process_deposit_callback_data(payload)
+        log.response_sent = res_str
+        log.save()
+        return HttpResponse(res_str, content_type="text/plain")
+        
     except DepositOrder.DoesNotExist:
+        platform_order_id = payload.get('merchantOrderId')
         log.response_sent = f"Order {platform_order_id} not found"
         log.save()
         return Response(f"Order not found", status=status.HTTP_404_NOT_FOUND)
@@ -1504,17 +1511,21 @@ def mock_cashier_page(request, platform_order_id):
         # Sign payload using Platform Key
         cb_payload['sign'] = generate_signature(cb_payload, secret)
         
-        # Execute POST webhook locally
-        import requests
-        webhook_url = f"http://{request.get_host()}/webhook/rspay/deposit/"
-        
+        # Execute webhook directly in the same thread and transaction context to avoid SQLite locks/deadlocks!
         success = False
         try:
-            res = requests.post(webhook_url, json=cb_payload, timeout=5)
-            if res.status_code == 200:
-                success = True
+            # 1. Log Webhook
+            WebhookLog.objects.create(
+                direction='INBOUND',
+                order_type='DEPOSIT',
+                payload=cb_payload,
+                response_sent='success'
+            )
+            # 2. Process callback data
+            process_deposit_callback_data(cb_payload)
+            success = True
         except Exception as e:
-            logger.error(f"Failed to post cashier simulated webhook: {e}")
+            logger.error(f"Failed to process cashier simulated callback directly: {e}")
             
         # Render a success redirection page
         redirect_to = order.notify_url # Standard default or redirectUrl
