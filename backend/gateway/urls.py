@@ -17,7 +17,10 @@ from .views import (
     mock_rspay_create_deposit, mock_rspay_create_payout,
     mock_rspay_balance, mock_cashier_page,
     mock_rspay_query_deposit, mock_rspay_query_payout,
-    mock_rspay_bind_utr, mock_rspay_check_utr, mock_rspay_receipt
+    mock_rspay_bind_utr, mock_rspay_check_utr, mock_rspay_receipt,
+    Merchant2FASetupInitView, Merchant2FASetupVerifyView,
+    Merchant2FAVerifyView, MerchantPasswordChangeView,
+    AdminReset2FAView, AdminResetPasswordView
 )
 
 router = DefaultRouter()
@@ -37,6 +40,11 @@ urlpatterns = [
 
     # 3. Merchant Dashboard endpoints
     path('merchant/auth/login', MerchantLoginView.as_view(), name='merchant-login'),
+    path('merchant/auth/2fa/setup/init', Merchant2FASetupInitView.as_view(), name='merchant-2fa-setup-init'),
+    path('merchant/auth/2fa/setup/verify', Merchant2FASetupVerifyView.as_view(), name='merchant-2fa-setup-verify'),
+    path('merchant/auth/2fa/verify', Merchant2FAVerifyView.as_view(), name='merchant-2fa-verify'),
+    path('merchant/auth/password/change', MerchantPasswordChangeView.as_view(), name='merchant-password-change'),
+    
     path('merchant/dashboard/summary', MerchantDashboardSummaryView.as_view(), name='merchant-dashboard-summary'),
     path('merchant/deposits/', MerchantDepositListView.as_view(), name='merchant-deposits'),
     path('merchant/withdrawals/', MerchantWithdrawalListView.as_view(), name='merchant-withdrawals'),
@@ -48,6 +56,9 @@ urlpatterns = [
 
     # 4. Super Admin Panel endpoints
     path('admin-api/dashboard', AdminDashboardStatsView.as_view(), name='admin-dashboard'),
+    path('admin-api/users/reset-2fa', AdminReset2FAView.as_view(), name='admin-reset-2fa'),
+    path('admin-api/users/reset-password', AdminResetPasswordView.as_view(), name='admin-reset-password'),
+    
     path('admin-api/transactions/deposits/', AdminDepositsListView.as_view(), name='admin-all-deposits'),
     path('admin-api/transactions/withdrawals/', AdminWithdrawalsListView.as_view(), name='admin-all-withdrawals'),
     path('admin-api/rspay/balance', AdminRSPayBalanceView.as_view(), name='admin-rspay-balance'),

@@ -25,4 +25,4 @@ COPY . /app/
 EXPOSE 8000
 
 # Entrypoint script will run migrations, boot superadmin, and launch server
-CMD ["sh", "-c", "python manage.py migrate && python manage.py shell -c \"from django.contrib.auth.models import User; User.objects.filter(username='admin').exists() or User.objects.create_superuser('admin', 'admin@paynex.com', 'admin')\" && gunicorn paynex.wsgi:application --bind 0.0.0.0:8000 --workers 3"]
+CMD ["sh", "-c", "python manage.py migrate && python manage.py shell -c \"from django.contrib.auth.models import User; User.objects.filter(username='admin').exists() or User.objects.create_superuser('admin', 'admin@winpey.com', 'admin')\" && gunicorn paynex.wsgi:application --bind 0.0.0.0:8000 --workers 3"]

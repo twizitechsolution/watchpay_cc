@@ -13,6 +13,7 @@ import {
   ArrowDownLeft, 
   ArrowUpRight, 
   Key, 
+  Shield,
   BookOpen, 
   Settings, 
   Users, 
@@ -95,8 +96,8 @@ function LandingPage() {
       {/* Navbar */}
       <header className="max-w-7xl mx-auto w-full px-6 py-6 flex justify-between items-center z-10">
         <div className="flex items-center space-x-2">
-          <div className="w-9 h-9 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-xl shadow-lg shadow-orange-500/20">P</div>
-          <span className="text-xl font-bold tracking-tight text-white font-mono">PAY<span className="text-orange-500">NEX</span></span>
+          <div className="w-9 h-9 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-xl shadow-lg shadow-orange-500/20">W</div>
+          <span className="text-xl font-bold tracking-tight text-white font-mono">WIN<span className="text-orange-500">PEY</span></span>
         </div>
         <div className="flex space-x-4">
           <Link to="/merchant/login" className="px-4.5 py-2 text-sm font-medium hover:text-orange-400 transition">Merchant Portal</Link>
@@ -106,12 +107,12 @@ function LandingPage() {
 
       {/* Hero Section */}
       <main className="max-w-7xl mx-auto w-full px-6 py-16 md:py-24 text-center z-10 flex-1 flex flex-col justify-center">
-        <span className="text-xs font-semibold tracking-widest text-orange-500 uppercase bg-orange-950/40 border border-orange-900/40 px-3.5 py-1.5 rounded-full inline-block mx-auto mb-6">White-Label Payment Aggregator</span>
+        <span className="text-xs font-semibold tracking-widest text-orange-500 uppercase bg-orange-950/40 border border-orange-900/40 px-3.5 py-1.5 rounded-full inline-block mx-auto mb-6">Payment Gateway Platform</span>
         <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight max-w-4xl mx-auto mb-6 leading-tight">
           Aggregated Payments Platform for <span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text text-transparent">Scale & Speed</span>
         </h1>
         <p className="text-slate-400 text-base md:text-lg max-w-2xl mx-auto mb-10 leading-relaxed">
-          PayNex acts as a powerful payment aggregator sitting between upstream processors and multiple sub-merchant clients. Deploy locally, manage wallets, verify with atomic guards, and scale.
+          Winpey acts as a powerful payment gateway sitting between upstream processors and multiple sub-merchant clients. Deploy locally, manage wallets, verify with atomic guards, and scale.
         </p>
         
         <div className="flex flex-col sm:flex-row justify-center items-center space-y-4 sm:space-y-0 sm:space-x-5 mb-16">
@@ -151,7 +152,7 @@ function LandingPage() {
 
       {/* Footer */}
       <footer className="border-t border-slate-900 py-6 text-center text-xs text-slate-500 z-10 bg-slate-950/80">
-        © 2026 PayNex. Built with Django, React, Celery, and PostgreSQL.
+        © 2026 Winpey. Built with Django, React, Celery, and PostgreSQL.
       </footer>
     </div>
   );
@@ -162,9 +163,14 @@ function LandingPage() {
 // 2. MERCHANT LOGIN PORTAL
 // =====================================================================
 function MerchantLogin() {
-  const [username, setUsername] = useState('PAYNEX_M001'); // helper default if created
-  const [password, setPassword] = useState('PayNexTempPassword123!');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState('login'); // 'login', '2fa_setup', '2fa_verify'
+  const [pendingToken, setPendingToken] = useState('');
+  const [twoFactorSecret, setTwoFactorSecret] = useState('');
+  const [provisioningUri, setProvisioningUri] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -179,16 +185,67 @@ function MerchantLogin() {
     setLoading(true);
     try {
       const data = await api.post('/merchant/auth/login', { username, password });
-      api.setTokens(data.access, data.refresh);
-      localStorage.setItem('paynex_merchant', JSON.stringify(data.merchant));
-      localStorage.removeItem('paynex_is_admin'); // safety
-      notify('Logged in successfully!');
-      navigate('/merchant/dashboard');
+      if (data.requires_2fa) {
+        setPendingToken(data.pending_token);
+        setTotpCode(''); // Reset totp
+        if (data.must_setup_2fa) {
+          setTwoFactorSecret(data.two_factor_secret);
+          setProvisioningUri(data.provisioning_uri);
+          setStep('2fa_setup');
+          notify('Credentials verified. Google Authenticator 2FA setup is required.');
+        } else {
+          setStep('2fa_verify');
+          notify('Credentials verified. Enter Google Authenticator 6-digit code.');
+        }
+      } else {
+        api.setTokens(data.access, data.refresh);
+        localStorage.setItem('paynex_merchant', JSON.stringify(data.merchant));
+        localStorage.removeItem('paynex_is_admin'); // safety
+        notify('Logged in successfully!');
+        navigate('/merchant/dashboard');
+      }
     } catch (err) {
       notify(err.message || 'Login failed', 'error');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handle2FAVerifySubmit = async (e) => {
+    e.preventDefault();
+    if (!totpCode || totpCode.length !== 6 || isNaN(totpCode)) {
+      notify('Please enter a valid 6-digit verification code', 'error');
+      return;
+    }
+    setLoading(true);
+    try {
+      const headers = { 'Authorization': `Bearer ${pendingToken}` };
+      const endpoint = step === '2fa_setup' ? '/merchant/auth/2fa/setup/verify' : '/merchant/auth/2fa/verify';
+      const data = await api.post(endpoint, { code: totpCode }, { headers });
+      
+      api.setTokens(data.access, data.refresh);
+      localStorage.setItem('paynex_merchant', JSON.stringify(data.merchant));
+      localStorage.removeItem('paynex_is_admin'); // safety
+      notify('Two-Factor Authentication verified successfully!');
+      
+      if (data.must_change_password) {
+        notify('Administrator requires you to change password on first login.', 'warning');
+      }
+      
+      navigate('/merchant/dashboard');
+    } catch (err) {
+      notify(err.message || '2FA Verification failed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resetFlow = () => {
+    setStep('login');
+    setPendingToken('');
+    setTwoFactorSecret('');
+    setProvisioningUri('');
+    setTotpCode('');
   };
 
   return (
@@ -198,39 +255,114 @@ function MerchantLogin() {
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl relative">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-orange-500 to-amber-500"></div>
         
-        <div className="text-center mb-8">
-          <div className="w-12 h-12 bg-orange-500 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-4 shadow-lg shadow-orange-500/20">P</div>
-          <h2 className="text-2xl font-bold text-white">Merchant Portal Login</h2>
-          <p className="text-xs text-slate-400 mt-1.5">Enter your gateway login credentials to access dashboard</p>
-        </div>
+        {step === 'login' && (
+          <>
+            <div className="text-center mb-8">
+              <div className="w-12 h-12 bg-orange-500 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-4 shadow-lg shadow-orange-500/20">W</div>
+              <h2 className="text-2xl font-bold text-white">Merchant Portal Login</h2>
+              <p className="text-xs text-slate-400 mt-1.5">Enter your gateway login credentials to access dashboard</p>
+            </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Username / ID</label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><User size={16} /></span>
+                  <input type="text" value={username} onChange={e => setUsername(e.target.value)} required
+                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="e.g. merchant_username" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Password</label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><Lock size={16} /></span>
+                  <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
+                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="••••••••" />
+                </div>
+              </div>
+
+              <button type="submit" disabled={loading}
+                      class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
+                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Sign In</span>}
+              </button>
+            </form>
+          </>
+        )}
+
+        {step === '2fa_setup' && (
           <div>
-            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Username / ID</label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><User size={16} /></span>
-              <input type="text" value={username} onChange={e => setUsername(e.target.value)} required
-                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="e.g. PAYNEX_M001" />
+            <div className="text-center mb-6">
+              <div className="w-12 h-12 bg-orange-500/10 border border-orange-500/30 rounded-xl flex items-center justify-center text-orange-500 mx-auto mb-3">
+                <Shield size={22} />
+              </div>
+              <h3 className="text-lg font-bold text-white">Secure Your Account</h3>
+              <p className="text-[11px] text-slate-400 mt-1">Google Authenticator setup is mandatory for payment gateway security.</p>
+            </div>
+            
+            <div className="space-y-4">
+              <div className="bg-slate-950 p-4 border border-slate-800/80 rounded-xl flex flex-col items-center">
+                <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mb-2">Step 1: Scan this QR Code</span>
+                <div className="bg-white p-2 rounded-lg mb-2">
+                  <img src={`https://chart.googleapis.com/chart?chs=150x150&chld=M|0&cht=qr&chl=${encodeURIComponent(provisioningUri)}`} 
+                       alt="TOTP QR Code" className="w-[150px] h-[150px] block" />
+                </div>
+                
+                <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mt-1 mb-1.5">Or enter manual setup key</span>
+                <div className="font-mono text-xs text-orange-400 select-all bg-slate-900 border border-slate-850 px-3 py-1.5 rounded-lg font-bold tracking-wider text-center w-full max-w-xs truncate">{twoFactorSecret}</div>
+              </div>
+
+              <form onSubmit={handle2FAVerifySubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Step 2: Enter 6-digit Authenticator Code</label>
+                  <input type="text" maxLength={6} value={totpCode} onChange={e => setTotpCode(e.target.value)} required
+                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="000000" />
+                </div>
+
+                <button type="submit" disabled={loading}
+                        class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
+                  {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Verify & Continue</span>}
+                </button>
+              </form>
+
+              <button onClick={resetFlow} className="w-full text-slate-500 hover:text-white text-xs font-semibold text-center mt-2 transition">
+                ← Back to Login Credentials
+              </button>
             </div>
           </div>
+        )}
 
+        {step === '2fa_verify' && (
           <div>
-            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Password</label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><Lock size={16} /></span>
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
-                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="••••••••" />
+            <div className="text-center mb-6">
+              <div className="w-12 h-12 bg-orange-500/10 border border-orange-500/30 rounded-xl flex items-center justify-center text-orange-500 mx-auto mb-3">
+                <Shield size={22} />
+              </div>
+              <h3 className="text-lg font-bold text-white">Enter Authenticator Code</h3>
+              <p className="text-xs text-slate-400 mt-1">Open the Google Authenticator app to get your 6-digit pin code</p>
             </div>
-          </div>
+            
+            <form onSubmit={handle2FAVerifySubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Authenticator 2FA Code</label>
+                <input type="text" maxLength={6} value={totpCode} onChange={e => setTotpCode(e.target.value)} required
+                       class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-xl tracking-widest focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="000000" />
+              </div>
 
-          <button type="submit" disabled={loading}
-                  class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
-            {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Sign In</span>}
-          </button>
-        </form>
+              <button type="submit" disabled={loading}
+                      class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
+                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Verify Login</span>}
+              </button>
+            </form>
+
+            <button onClick={resetFlow} className="w-full text-slate-500 hover:text-white text-xs font-semibold text-center mt-2 transition">
+              ← Back to Login Credentials
+            </button>
+          </div>
+        )}
 
         <div className="mt-8 pt-6 border-t border-slate-800 text-center text-xs text-slate-500">
-          <span>White-label platform provided by PayNex support.</span>
+          <span>Payment Gateway provided by Winpey.</span>
         </div>
       </div>
     </div>
@@ -242,9 +374,14 @@ function MerchantLogin() {
 // 3. SUPER ADMIN LOGIN PORTAL
 // =====================================================================
 function AdminLogin() {
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState('login'); // 'login', '2fa_setup', '2fa_verify'
+  const [pendingToken, setPendingToken] = useState('');
+  const [twoFactorSecret, setTwoFactorSecret] = useState('');
+  const [provisioningUri, setProvisioningUri] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -257,22 +394,68 @@ function AdminLogin() {
     e.preventDefault();
     setLoading(true);
     try {
-      // Admin login can hit the merchant login but we set role, or simple custom login endpoint
-      // For DRF standard, we will log in via the regular token view or a simple view
       const data = await api.post('/merchant/auth/login', { username, password });
-      
-      // Check if user is superadmin (we'll read it or rely on Django settings)
-      // On backend, we authenticate the admin user. We'll set flags
-      api.setTokens(data.access, data.refresh);
-      localStorage.setItem('paynex_is_admin', 'true');
-      localStorage.removeItem('paynex_merchant');
-      notify('Super Admin Authenticated!');
-      navigate('/admin/dashboard');
+      if (data.requires_2fa) {
+        setPendingToken(data.pending_token);
+        setTotpCode('');
+        if (data.must_setup_2fa) {
+          setTwoFactorSecret(data.two_factor_secret);
+          setProvisioningUri(data.provisioning_uri);
+          setStep('2fa_setup');
+          notify('Credentials verified. Google Authenticator 2FA setup is required.');
+        } else {
+          setStep('2fa_verify');
+          notify('Credentials verified. Enter Google Authenticator 6-digit code.');
+        }
+      } else {
+        api.setTokens(data.access, data.refresh);
+        localStorage.setItem('paynex_is_admin', 'true');
+        localStorage.removeItem('paynex_merchant');
+        notify('Super Admin Authenticated!');
+        navigate('/admin/dashboard');
+      }
     } catch (err) {
       notify(err.message || 'Admin authentication failed. Credentials must have superuser permissions.', 'error');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handle2FAVerifySubmit = async (e) => {
+    e.preventDefault();
+    if (!totpCode || totpCode.length !== 6 || isNaN(totpCode)) {
+      notify('Please enter a valid 6-digit verification code', 'error');
+      return;
+    }
+    setLoading(true);
+    try {
+      const headers = { 'Authorization': `Bearer ${pendingToken}` };
+      const endpoint = step === '2fa_setup' ? '/merchant/auth/2fa/setup/verify' : '/merchant/auth/2fa/verify';
+      const data = await api.post(endpoint, { code: totpCode }, { headers });
+      
+      api.setTokens(data.access, data.refresh);
+      localStorage.setItem('paynex_is_admin', 'true');
+      localStorage.removeItem('paynex_merchant');
+      notify('Super Admin Authenticated successfully!');
+      
+      if (data.must_change_password) {
+        notify('Administrator requires you to change password on first login.', 'warning');
+      }
+      
+      navigate('/admin/dashboard');
+    } catch (err) {
+      notify(err.message || '2FA Verification failed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resetFlow = () => {
+    setStep('login');
+    setPendingToken('');
+    setTwoFactorSecret('');
+    setProvisioningUri('');
+    setTotpCode('');
   };
 
   return (
@@ -282,39 +465,114 @@ function AdminLogin() {
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl relative">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-orange-500"></div>
         
-        <div className="text-center mb-8">
-          <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-4 shadow-lg shadow-indigo-600/20">A</div>
-          <h2 className="text-2xl font-bold text-white">Super Admin Console</h2>
-          <p className="text-xs text-slate-400 mt-1.5">Administrative secure platform credentials login</p>
-        </div>
+        {step === 'login' && (
+          <>
+            <div className="text-center mb-8">
+              <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-4 shadow-lg shadow-indigo-600/20">A</div>
+              <h2 className="text-2xl font-bold text-white">Super Admin Console</h2>
+              <p className="text-xs text-slate-400 mt-1.5">Administrative secure platform credentials login</p>
+            </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Admin Username</label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><User size={16} /></span>
+                  <input type="text" value={username} onChange={e => setUsername(e.target.value)} required
+                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Admin Password</label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><Lock size={16} /></span>
+                  <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
+                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" placeholder="••••••••" />
+                </div>
+              </div>
+
+              <button type="submit" disabled={loading}
+                      class="w-full bg-indigo-600 hover:bg-indigo-700 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
+                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Access Admin Console</span>}
+              </button>
+            </form>
+          </>
+        )}
+
+        {step === '2fa_setup' && (
           <div>
-            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Admin Username</label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><User size={16} /></span>
-              <input type="text" value={username} onChange={e => setUsername(e.target.value)} required
-                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" />
+            <div className="text-center mb-6">
+              <div className="w-12 h-12 bg-indigo-600/10 border border-indigo-600/30 rounded-xl flex items-center justify-center text-indigo-500 mx-auto mb-3">
+                <Shield size={22} />
+              </div>
+              <h3 className="text-lg font-bold text-white">Secure Admin Account</h3>
+              <p className="text-[11px] text-slate-400 mt-1">Google Authenticator setup is mandatory for Super Admin Panel security.</p>
+            </div>
+            
+            <div className="space-y-4">
+              <div className="bg-slate-950 p-4 border border-slate-800/80 rounded-xl flex flex-col items-center">
+                <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mb-2">Step 1: Scan this QR Code</span>
+                <div className="bg-white p-2 rounded-lg mb-2">
+                  <img src={`https://chart.googleapis.com/chart?chs=150x150&chld=M|0&cht=qr&chl=${encodeURIComponent(provisioningUri)}`} 
+                       alt="TOTP QR Code" className="w-[150px] h-[150px] block" />
+                </div>
+                
+                <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mt-1 mb-1.5">Or enter manual setup key</span>
+                <div className="font-mono text-xs text-indigo-400 select-all bg-slate-900 border border-slate-850 px-3 py-1.5 rounded-lg font-bold tracking-wider text-center w-full max-w-xs truncate">{twoFactorSecret}</div>
+              </div>
+
+              <form onSubmit={handle2FAVerifySubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Step 2: Enter 6-digit Authenticator Code</label>
+                  <input type="text" maxLength={6} value={totpCode} onChange={e => setTotpCode(e.target.value)} required
+                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" placeholder="000000" />
+                </div>
+
+                <button type="submit" disabled={loading}
+                        class="w-full bg-indigo-600 hover:bg-indigo-700 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
+                  {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Verify & Continue</span>}
+                </button>
+              </form>
+
+              <button onClick={resetFlow} className="w-full text-slate-500 hover:text-white text-xs font-semibold text-center mt-2 transition">
+                ← Back to Login Credentials
+              </button>
             </div>
           </div>
+        )}
 
+        {step === '2fa_verify' && (
           <div>
-            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Admin Password</label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><Lock size={16} /></span>
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
-                     class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" placeholder="••••••••" />
+            <div className="text-center mb-6">
+              <div className="w-12 h-12 bg-indigo-600/10 border border-indigo-600/30 rounded-xl flex items-center justify-center text-indigo-500 mx-auto mb-3">
+                <Shield size={22} />
+              </div>
+              <h3 className="text-lg font-bold text-white">Enter Admin 2FA PIN</h3>
+              <p className="text-xs text-slate-400 mt-1">Open the Google Authenticator app to get your 6-digit pin code</p>
             </div>
-          </div>
+            
+            <form onSubmit={handle2FAVerifySubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Authenticator 2FA Code</label>
+                <input type="text" maxLength={6} value={totpCode} onChange={e => setTotpCode(e.target.value)} required
+                       class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-xl tracking-widest focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent transition" placeholder="000000" />
+              </div>
 
-          <button type="submit" disabled={loading}
-                  class="w-full bg-indigo-600 hover:bg-indigo-700 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
-            {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Access Admin Console</span>}
-          </button>
-        </form>
+              <button type="submit" disabled={loading}
+                      class="w-full bg-indigo-600 hover:bg-indigo-700 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
+                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Verify Admin Login</span>}
+              </button>
+            </form>
+
+            <button onClick={resetFlow} className="w-full text-slate-500 hover:text-white text-xs font-semibold text-center mt-2 transition">
+              ← Back to Login Credentials
+            </button>
+          </div>
+        )}
 
         <div className="mt-8 pt-6 border-t border-slate-800 text-center text-xs text-slate-500 flex justify-between items-center">
-          <span>PayNex Admin Console</span>
+          <span>Winpey Admin Console</span>
           <Link to="/merchant/login" className="text-orange-400 hover:underline">Merchant Login</Link>
         </div>
       </div>
@@ -354,6 +612,7 @@ function MerchantLayout() {
     { label: 'Withdraw Funds', path: '/merchant/withdraw', icon: <DollarSign size={18} /> },
     { label: 'API Keys', path: '/merchant/keys', icon: <Key size={18} /> },
     { label: 'Integration Guide', path: '/merchant/guide', icon: <BookOpen size={18} /> },
+    { label: 'Security Settings', path: '/merchant/security', icon: <Shield size={18} /> },
   ];
 
   return (
@@ -424,6 +683,7 @@ function MerchantLayout() {
             <Route path="withdraw" element={<MerchantWithdrawFunds />} />
             <Route path="keys" element={<MerchantAPIKeys />} />
             <Route path="guide" element={<MerchantIntegrationGuide />} />
+            <Route path="security" element={<MerchantSecuritySettings />} />
             <Route path="*" element={<Navigate to="dashboard" />} />
           </Routes>
         </div>
@@ -1268,7 +1528,7 @@ function MerchantAPIKeys() {
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full relative z-10 shadow-2xl space-y-4">
             <h4 className="font-bold text-slate-800 text-base">Are you absolutely sure?</h4>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Regenerating the API Secret will break active integrations. All new signed requests made using the old secret will be rejected by the PayNex engine.
+              Regenerating the API Secret will break active integrations. All new signed requests made using the old secret will be rejected by the Winpey engine.
             </p>
             <div className="flex space-x-3 pt-2">
               <button onClick={() => setShowRegenModal(false)}
@@ -1322,9 +1582,9 @@ headers = {
 }
 
 # Call platform API endpoint
-response = requests.post("http://localhost:8000/api/v1/pay/create", json=params, headers=headers)
+response = requests.post("https://winpey.com/api/v1/pay/create", json=params, headers=headers)
 print(response.json())`,
-    curl: `curl -X POST http://localhost:8000/api/v1/pay/create \\
+    curl: `curl -X POST https://winpey.com/api/v1/pay/create \\
   -H "X-Api-Key: YOUR_API_KEY" \\
   -H "X-Api-Secret: YOUR_API_SECRET" \\
   -H "Content-Type: application/json" \\
@@ -1357,7 +1617,7 @@ const signature = crypto.createHash('sha256').update(stringToSign).digest('hex')
 
 payload.sign = signature;
 
-axios.post('http://localhost:8000/api/v1/pay/create', payload, {
+axios.post('https://winpey.com/api/v1/pay/create', payload, {
   headers: {
     'X-Api-Key': apiKey,
     'X-Api-Secret': apiSecret
@@ -1405,7 +1665,7 @@ function generate_signature($data, $secret) {
 // Generate signature and add to parameters
 $params['sign'] = generate_signature($params, $apiSecret);
 
-$url = "http://localhost:8000/api/v1/pay/create";
+$url = "https://winpey.com/api/v1/pay/create";
 $payload = json_encode($params);
 
 // Send POST request using standard PHP cURL
@@ -1441,7 +1701,7 @@ curl_close($ch);
         <div>
           <h3 className="font-bold text-slate-800 text-lg mb-1.5">Developer Integration Guide</h3>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Integrate the PayNex aggregator public API. Generate SHA256 signatures for security and pass API headers on each outbound transaction.
+            Integrate the Winpey gateway public API. Generate SHA256 signatures for security and pass API headers on each outbound transaction.
           </p>
         </div>
 
@@ -1469,6 +1729,116 @@ curl_close($ch);
         <pre className="bg-slate-900 text-green-400 p-5 rounded-2xl font-mono text-xs leading-relaxed overflow-x-auto border border-slate-800 shadow-inner max-h-[480px]">
           {codes[activeTab]}
         </pre>
+      </div>
+    </div>
+  );
+}
+
+
+function MerchantSecuritySettings() {
+  const [oldPassword, setOldPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handlePasswordChange = async (e) => {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      notify('New password and confirmation password do not match', 'error');
+      return;
+    }
+
+    // Client-side strength check
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\/`~';]).{8,}$/;
+    if (!passwordRegex.test(newPassword)) {
+      notify('Password must be at least 8 characters long, contain an uppercase letter, a lowercase letter, a number, and a special character.', 'error');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await api.post('/merchant/auth/password/change', {
+        old_password: oldPassword,
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+        code: totpCode
+      });
+      notify('Password changed successfully!');
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTotpCode('');
+    } catch (err) {
+      notify(err.message || 'Password change failed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6">
+      <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm space-y-6">
+        <div>
+          <h3 className="font-bold text-slate-800 text-lg mb-1">Security & Authenticator Settings</h3>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Manage your account login credentials and Google Authenticator 2FA settings.
+          </p>
+        </div>
+
+        {/* 2FA Status Widget */}
+        <div className="border border-slate-200 rounded-xl p-4.5 bg-slate-50 flex items-center justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 bg-green-500/10 border border-green-500/20 rounded-xl flex items-center justify-center text-green-600">
+              <Shield size={20} />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-850">Google 2FA Status</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Mandatory Google Authenticator security is enabled on this account.</p>
+            </div>
+          </div>
+          <span className="bg-green-100 border border-green-200 text-green-700 text-[10px] font-bold px-3 py-1.5 rounded-full select-none">
+            ACTIVE & SECURE
+          </span>
+        </div>
+
+        {/* Password change form */}
+        <div className="border-t border-slate-100 pt-5">
+          <h4 className="font-bold text-slate-800 text-sm mb-4">Change Account Password</h4>
+          
+          <form onSubmit={handlePasswordChange} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Current Password</label>
+              <input type="password" value={oldPassword} onChange={e => setOldPassword(e.target.value)} required
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 text-xs transition animate-none" placeholder="Enter your current password" />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-550 mb-1.5">New Password</label>
+                <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 text-xs transition animate-none" placeholder="New strong password" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-550 mb-1.5">Confirm New Password</label>
+                <input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 text-xs transition animate-none" placeholder="Confirm new password" />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-550 mb-1.5">Google Authenticator Code</label>
+              <input type="text" maxLength={6} value={totpCode} onChange={e => setTotpCode(e.target.value)} required
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-slate-850 font-mono tracking-widest text-center text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 transition animate-none" placeholder="000000" />
+            </div>
+
+            <button type="submit" disabled={loading}
+                    className="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-white transition shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2 mt-2">
+              {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Update Account Password</span>}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );
@@ -1773,6 +2143,10 @@ function AdminMerchants() {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedSecret, setSelectedSecret] = useState(null); // Modal key viewer
+  const [securityMerchant, setSecurityMerchant] = useState(null);
+  const [securityResetPass, setSecurityResetPass] = useState('');
+  const [securityForcePassChange, setSecurityForcePassChange] = useState(true);
+  const [securityLoading, setSecurityLoading] = useState(false);
   
   // Form fields
   const [name, setName] = useState('');
@@ -1782,7 +2156,7 @@ function AdminMerchants() {
   const [notifyUrl, setNotifyUrl] = useState('');
   const [redirectUrl, setRedirectUrl] = useState('');
   const [loginUser, setLoginUser] = useState('');
-  const [loginPass, setLoginPass] = useState('PayNexTempPassword123!');
+  const [loginPass, setLoginPass] = useState('WinpeyTempPassword123!');
 
   const fetchMerchants = async () => {
     setLoading(true);
@@ -1848,6 +2222,58 @@ function AdminMerchants() {
     }
   };
 
+  const handleOpenSecurityModal = (item) => {
+    if (!item.user) {
+      notify('This merchant does not have an associated login user account.', 'error');
+      return;
+    }
+    setSecurityMerchant(item);
+    setSecurityResetPass('');
+    setSecurityForcePassChange(true);
+  };
+
+  const handleReset2FA = async () => {
+    if (!securityMerchant || !securityMerchant.user) return;
+    if (!window.confirm(`Are you sure you want to reset the Google Authenticator 2FA for merchant user "${securityMerchant.user.username}"? They will be forced to setup 2FA again on their next login.`)) {
+      return;
+    }
+    setSecurityLoading(true);
+    try {
+      const response = await api.post('/admin-api/users/reset-2fa', {
+        user_id: securityMerchant.user.id
+      });
+      notify(response.success || '2FA configuration reset successfully.');
+      setSecurityMerchant(null);
+    } catch (err) {
+      notify(err.message || 'Failed to reset 2FA', 'error');
+    } finally {
+      setSecurityLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    if (!securityMerchant || !securityMerchant.user) return;
+    if (!securityResetPass) {
+      notify('Please enter a new password.', 'error');
+      return;
+    }
+    setSecurityLoading(true);
+    try {
+      const response = await api.post('/admin-api/users/reset-password', {
+        user_id: securityMerchant.user.id,
+        new_password: securityResetPass,
+        force_change: securityForcePassChange
+      });
+      notify(response.success || 'Password reset successfully.');
+      setSecurityMerchant(null);
+    } catch (err) {
+      notify(err.message || 'Failed to reset password', 'error');
+    } finally {
+      setSecurityLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header action */}
@@ -1902,10 +2328,15 @@ function AdminMerchants() {
                         {item.is_active ? 'ACTIVE' : 'DEACTIVATED'}
                       </button>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-4 space-x-2 whitespace-nowrap">
                       <button onClick={() => setSelectedSecret(item)}
-                              className="text-xs font-bold text-indigo-600 hover:underline">
+                              className="text-xs font-bold text-indigo-600 hover:underline inline-block">
                         Reveal Keys
+                      </button>
+                      <span className="text-slate-300">|</span>
+                      <button onClick={() => handleOpenSecurityModal(item)}
+                              className="text-xs font-bold text-red-600 hover:underline inline-block">
+                        Security
                       </button>
                     </td>
                   </tr>
@@ -1976,13 +2407,13 @@ function AdminMerchants() {
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1.5">Login Username / ID</label>
                     <input type="text" value={loginUser} onChange={e => setLoginUser(e.target.value)} required
-                           className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. PAYNEX_M001" />
+                           className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. merchant_username" />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1.5">Login Password</label>
                     <input type="text" value={loginPass} onChange={e => setLoginPass(e.target.value)} required
-                           className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="PayNexTempPassword123!" />
+                           className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="WinpeyTempPassword123!" />
                   </div>
                 </div>
               </div>
@@ -2017,7 +2448,7 @@ function AdminMerchants() {
               </div>
               
               <p className="text-[11px] text-slate-400 leading-normal bg-slate-950/50 p-2.5 border border-slate-800 rounded-lg">
-                Copy these keys immediately. The X-Api-Secret is stored securely in the PayNex database.
+                Copy these keys immediately. The X-Api-Secret is stored securely in the Winpey database.
               </p>
             </div>
             
@@ -2025,6 +2456,77 @@ function AdminMerchants() {
                     className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-xs transition">
               Close Credential Panel
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Security Actions Modal */}
+      {securityMerchant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => !securityLoading && setSecurityMerchant(null)}></div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-lg w-full relative z-10 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="font-bold text-slate-800 text-base flex items-center space-x-2">
+                  <Shield size={18} className="text-red-500" />
+                  <span>Security Controls: {securityMerchant.name}</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">Manage user account credentials and two-factor authentication.</p>
+              </div>
+              <button onClick={() => !securityLoading && setSecurityMerchant(null)} className="text-slate-400 hover:text-slate-600 text-lg">×</button>
+            </div>
+
+            {/* Reset 2FA Section */}
+            <div className="space-y-3 pb-6 border-b border-slate-100">
+              <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Two-Factor Authentication (2FA)</h4>
+              <div className="bg-red-50 border border-red-100 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-bold text-slate-800">Reset Google Authenticator</p>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    This will delete their current 2FA secret. On their next login, they will be forced to scan a new QR code to register their authenticator.
+                  </p>
+                </div>
+                <button type="button" onClick={handleReset2FA} disabled={securityLoading}
+                        className="bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition duration-200 shrink-0 shadow-lg shadow-red-600/10 flex items-center space-x-1.5 self-start md:self-center disabled:opacity-50">
+                  <span>Reset 2FA</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Reset Password Section */}
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Administrative Password Reset</h4>
+              
+              <div className="space-y-4 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-500">New Password</label>
+                  <input type="text" value={securityResetPass} onChange={e => setSecurityResetPass(e.target.value)} required
+                         disabled={securityLoading}
+                         className="w-full bg-white border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition disabled:opacity-50" 
+                         placeholder="Min 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special char" />
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  <input type="checkbox" id="force_change" checked={securityForcePassChange} 
+                         onChange={e => setSecurityForcePassChange(e.target.checked)} disabled={securityLoading}
+                         className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 transition" />
+                  <label htmlFor="force_change" className="text-xs text-slate-600 font-semibold cursor-pointer">
+                    Force user to change password on next login
+                  </label>
+                </div>
+
+                <div className="flex space-x-3 pt-2">
+                  <button type="button" onClick={() => setSecurityMerchant(null)} disabled={securityLoading}
+                          className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 rounded-xl text-xs transition disabled:opacity-50">
+                    Close Panel
+                  </button>
+                  <button type="submit" disabled={securityLoading}
+                          className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-xs transition shadow-lg shadow-indigo-600/10 disabled:opacity-50">
+                    {securityLoading ? 'Saving...' : 'Reset Password'}
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}

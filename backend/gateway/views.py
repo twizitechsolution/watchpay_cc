@@ -93,7 +93,7 @@ class PublicDepositCreateView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
             
         # Create unique platform ID
-        platform_order_id = f"PAYNEX_D{uuid.uuid4().hex[:12].upper()}"
+        platform_order_id = f"WINPEY_D{uuid.uuid4().hex[:12].upper()}"
         
         # Determine RSPay endpoint details
         config = PlatformConfig.get_solo()
@@ -226,7 +226,7 @@ class PublicPayoutCreateView(APIView):
                 "message": "merchantOrderId repeated error"
             }, status=status.HTTP_400_BAD_REQUEST)
             
-        platform_order_id = f"PAYNEX_W{uuid.uuid4().hex[:12].upper()}"
+        platform_order_id = f"WINPEY_W{uuid.uuid4().hex[:12].upper()}"
         
         # 3. DB Guard: Atomic check & balance deduction
         try:
@@ -589,36 +589,91 @@ class MerchantLoginView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
+        import pyotp
+        from .utils import (
+            encrypt_totp_secret, decrypt_totp_secret, log_security_action,
+            check_rate_limit, increment_rate_limit, clear_rate_limit
+        )
+        
         username = request.data.get('username')
         password = request.data.get('password')
         
+        if not username or not password:
+            return Response({"error": "Username and password are required"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # 1. Rate limiting check
+        rate_key = f"rate_limit_login_{username}"
+        is_limited, remaining = check_rate_limit(rate_key, max_attempts=5, duration=300)
+        if is_limited:
+            log_security_action(None, "LOGIN_LOCKED_OUT", request, f"Username: {username}. Locked out due to too many failed attempts.")
+            return Response({"error": "Too many failed login attempts. Please try again in 5 minutes."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            
         user = authenticate(username=username, password=password)
         if not user:
-            return Response({"error": "Invalid credentials"}, status=401)
+            increment_rate_limit(rate_key, duration=300)
+            log_security_action(None, "LOGIN_FAILED", request, f"Username: {username}. Invalid credentials.")
+            return Response({"error": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
             
+        # Clear login rate limit on success
+        clear_rate_limit(rate_key)
+        
         # Check if superuser or staff (Super Admin Console)
-        if user.is_superuser or user.is_staff:
-            refresh = RefreshToken.for_user(user)
+        is_admin = user.is_superuser or user.is_staff
+        
+        if not is_admin:
+            try:
+                merchant = user.merchant_profile
+            except Merchant.DoesNotExist:
+                log_security_action(user, "LOGIN_FAILED", request, "Not registered as a Merchant")
+                return Response({"error": "This account is not registered as a Merchant"}, status=status.HTTP_403_FORBIDDEN)
+                
+            if not merchant.is_active:
+                log_security_action(user, "LOGIN_FAILED", request, "Merchant account deactivated")
+                return Response({"error": "Your merchant account is deactivated"}, status=status.HTTP_403_FORBIDDEN)
+                
+        # Get or create UserSecurity profile
+        from .models import UserSecurity
+        security, created = UserSecurity.objects.get_or_create(user=user)
+        
+        # Generate temporary pending JWT token
+        refresh = RefreshToken.for_user(user)
+        refresh['is_2fa_verified'] = False
+        refresh['must_setup_2fa'] = not security.two_factor_enabled
+        refresh['is_admin'] = is_admin
+        
+        # Log Audit Initial Authentication Success
+        log_security_action(user, "PASSWORD_VERIFIED", request, "Initial credentials verified. Redirecting to mandatory 2FA stage.")
+        
+        # If 2FA is not enabled yet, initialize a new TOTP secret key for setup
+        if not security.two_factor_enabled:
+            # Check if secret already exists, if not generate
+            if not security.two_factor_secret:
+                raw_secret = pyotp.random_base32()
+                security.two_factor_secret = encrypt_totp_secret(raw_secret)
+                security.save()
+            else:
+                raw_secret = decrypt_totp_secret(security.two_factor_secret)
+                
+            # Create provisioning URI
+            totp = pyotp.TOTP(raw_secret)
+            config = PlatformConfig.get_solo()
+            issuer = config.platform_name or "Winpey"
+            provisioning_uri = totp.provisioning_uri(name=user.username, issuer_name=issuer)
+            
             return Response({
-                "access": str(refresh.access_token),
-                "refresh": str(refresh),
-                "is_admin": True
+                "requires_2fa": True,
+                "must_setup_2fa": True,
+                "two_factor_secret": raw_secret,
+                "provisioning_uri": provisioning_uri,
+                "pending_token": str(refresh.access_token)
             })
             
-        try:
-            merchant = user.merchant_profile
-        except Merchant.DoesNotExist:
-            return Response({"error": "This account is not registered as a Merchant"}, status=403)
-            
-        if not merchant.is_active:
-            return Response({"error": "Your merchant account is deactivated"}, status=403)
-            
-        refresh = RefreshToken.for_user(user)
-        return Response({
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-            "merchant": MerchantSerializer(merchant).data
-        })
+        else:
+            return Response({
+                "requires_2fa": True,
+                "must_setup_2fa": False,
+                "pending_token": str(refresh.access_token)
+            })
 
 
 class MerchantDashboardSummaryView(APIView):
@@ -731,7 +786,7 @@ class MerchantWithdrawalRequestView(APIView):
             
         # Auto-create merchant order ID
         merchant_order_id = f"WD_{int(timezone.now().timestamp() * 1000)}"
-        platform_order_id = f"PAYNEX_W{uuid.uuid4().hex[:12].upper()}"
+        platform_order_id = f"WINPEY_W{uuid.uuid4().hex[:12].upper()}"
         
         # 1. DB Lock & Balance deduct
         try:
@@ -839,7 +894,7 @@ class MerchantTestDepositView(APIView):
             return Response({"status": "0", "message": "Invalid amount"}, status=400)
             
         merchant_order_id = f"TEST_{uuid.uuid4().hex[:12].upper()}"
-        platform_order_id = f"PAYNEX_D{uuid.uuid4().hex[:12].upper()}"
+        platform_order_id = f"WINPEY_D{uuid.uuid4().hex[:12].upper()}"
         
         config = PlatformConfig.get_solo()
         rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
@@ -1559,7 +1614,7 @@ def render_mock_cashier(context):
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>PayNex Upstream Simulator - RSPay Cashier</title>
+        <title>Winpey Upstream Simulator - RSPay Cashier</title>
         <script src="https://cdn.tailwindcss.com"></script>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
         <style>
@@ -1589,7 +1644,7 @@ def render_mock_cashier(context):
                     <label class="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Simulated UTR (12-Digit Serial)</label>
                     <input type="text" name="utr" value="{context['default_utr']}" required
                            class="w-full bg-slate-900 border border-slate-700 rounded-xl py-3 px-4 text-white text-center font-mono text-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition" />
-                    <p class="text-[11px] text-slate-400 mt-1">Submit this 12-digit UTR to trigger an auto-callback to PayNex.</p>
+                    <p class="text-[11px] text-slate-400 mt-1">Submit this 12-digit UTR to trigger an auto-callback to Winpey.</p>
                 </div>
                 
                 <div>
@@ -1626,7 +1681,7 @@ def render_mock_success(context):
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>PayNex Upstream Simulator - Payment Success</title>
+        <title>Winpey Upstream Simulator - Payment Success</title>
         <script src="https://cdn.tailwindcss.com"></script>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
         <style>
@@ -1870,3 +1925,308 @@ def mock_rspay_receipt(request):
             "state": 1
         }
     })
+
+
+# =====================================================================
+# 6. MANDATORY TOTP-BASED 2FA & PASSWORD MANAGEMENT ENDPOINTS
+# =====================================================================
+
+class Merchant2FASetupInitView(APIView):
+    """
+    Optional/Fallback endpoint to re-initialize 2FA setup if needed.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        import pyotp
+        from .models import UserSecurity
+        from .utils import encrypt_totp_secret, decrypt_totp_secret
+        
+        user = request.user
+        security, created = UserSecurity.objects.get_or_create(user=user)
+        
+        if security.two_factor_enabled:
+            return Response({"error": "2FA is already fully configured and active."}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Re-generate or pull existing
+        if not security.two_factor_secret:
+            raw_secret = pyotp.random_base32()
+            security.two_factor_secret = encrypt_totp_secret(raw_secret)
+            security.save()
+        else:
+            raw_secret = decrypt_totp_secret(security.two_factor_secret)
+            
+        totp = pyotp.TOTP(raw_secret)
+        config = PlatformConfig.get_solo()
+        issuer = config.platform_name or "Winpey"
+        provisioning_uri = totp.provisioning_uri(name=user.username, issuer_name=issuer)
+        
+        return Response({
+            "two_factor_secret": raw_secret,
+            "provisioning_uri": provisioning_uri
+        })
+
+
+class Merchant2FASetupVerifyView(APIView):
+    """
+    Confirms first-time Google Authenticator configuration.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        import pyotp
+        from .models import UserSecurity
+        from .utils import decrypt_totp_secret, log_security_action
+        
+        user = request.user
+        code = request.data.get('code')
+        
+        if not code or not str(code).isdigit() or len(str(code)) != 6:
+            return Response({"error": "A 6-digit verification code is required"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        security = get_object_or_404(UserSecurity, user=user)
+        
+        if security.two_factor_enabled:
+            return Response({"error": "2FA is already enabled"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        if not security.two_factor_secret:
+            return Response({"error": "2FA setup has not been initialized. Please log in again."}, status=status.HTTP_400_BAD_REQUEST)
+            
+        raw_secret = decrypt_totp_secret(security.two_factor_secret)
+        totp = pyotp.TOTP(raw_secret)
+        
+        if not totp.verify(str(code), valid_window=1):
+            log_security_action(user, "2FA_SETUP_FAILED", request, "Invalid verification pin code entered.")
+            return Response({"error": "Invalid verification code"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Enable 2FA
+        security.two_factor_enabled = True
+        security.two_factor_confirmed_at = timezone.now()
+        security.force_two_factor_setup = False
+        security.last_two_factor_verified_at = timezone.now()
+        security.save()
+        
+        log_security_action(user, "2FA_SETUP_COMPLETED", request, "Mandatory Google Authenticator 2FA setup completed.")
+        
+        # Issue final verified JWT access and refresh token session
+        refresh = RefreshToken.for_user(user)
+        refresh['is_2fa_verified'] = True
+        refresh['is_admin'] = user.is_superuser or user.is_staff
+        
+        response_data = {
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
+            "must_change_password": security.must_change_password
+        }
+        
+        if not (user.is_superuser or user.is_staff):
+            try:
+                response_data["merchant"] = MerchantSerializer(user.merchant_profile).data
+            except Merchant.DoesNotExist:
+                pass
+        else:
+            response_data["is_admin"] = True
+            
+        return Response(response_data)
+
+
+class Merchant2FAVerifyView(APIView):
+    """
+    Subsequent Google Authenticator verification endpoint.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        import pyotp
+        from .models import UserSecurity
+        from .utils import (
+            decrypt_totp_secret, log_security_action,
+            check_rate_limit, increment_rate_limit, clear_rate_limit
+        )
+        
+        user = request.user
+        code = request.data.get('code')
+        
+        if not code or not str(code).isdigit() or len(str(code)) != 6:
+            return Response({"error": "A 6-digit verification code is required"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        security = get_object_or_404(UserSecurity, user=user)
+        
+        if not security.two_factor_enabled:
+            return Response({"error": "2FA is not enabled for this user"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Rate limit wrong 2FA verification attempts
+        rate_key = f"rate_limit_2fa_{user.username}"
+        is_limited, remaining = check_rate_limit(rate_key, max_attempts=5, duration=300)
+        if is_limited:
+            log_security_action(user, "2FA_VERIFICATION_LOCKED_OUT", request, "Rate limited due to too many failed 2FA verification attempts.")
+            return Response({"error": "Too many wrong attempts. Locked out of 2FA verification for 5 minutes."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            
+        raw_secret = decrypt_totp_secret(security.two_factor_secret)
+        totp = pyotp.TOTP(raw_secret)
+        
+        if not totp.verify(str(code), valid_window=1):
+            increment_rate_limit(rate_key, duration=300)
+            log_security_action(user, "2FA_VERIFICATION_FAILED", request, "Invalid 2FA code entered.")
+            return Response({"error": "Invalid verification code"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Success! Clear rate limits
+        clear_rate_limit(rate_key)
+        
+        security.last_two_factor_verified_at = timezone.now()
+        security.save()
+        
+        log_security_action(user, "2FA_VERIFIED_SUCCESS", request, "Google Authenticator 2FA pin verified successfully.")
+        
+        # Issue final verified JWT access and refresh token session
+        refresh = RefreshToken.for_user(user)
+        refresh['is_2fa_verified'] = True
+        refresh['is_admin'] = user.is_superuser or user.is_staff
+        
+        response_data = {
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
+            "must_change_password": security.must_change_password
+        }
+        
+        if not (user.is_superuser or user.is_staff):
+            try:
+                response_data["merchant"] = MerchantSerializer(user.merchant_profile).data
+            except Merchant.DoesNotExist:
+                pass
+        else:
+            response_data["is_admin"] = True
+            
+        return Response(response_data)
+
+
+class MerchantPasswordChangeView(APIView):
+    """
+    Profile password change portal inside the dashboard.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        import re
+        import pyotp
+        from .models import UserSecurity
+        from .utils import decrypt_totp_secret, log_security_action
+        
+        user = request.user
+        old_password = request.data.get('old_password')
+        new_password = request.data.get('new_password')
+        confirm_password = request.data.get('confirm_password')
+        code = request.data.get('code')
+        
+        if not all([old_password, new_password, confirm_password]):
+            return Response({"error": "All password fields are required"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        if new_password != confirm_password:
+            return Response({"error": "New password and confirmation password do not match"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Validate old password
+        if not user.check_password(old_password):
+            log_security_action(user, "PASSWORD_CHANGE_FAILED", request, "Incorrect old password entered.")
+            return Response({"error": "Incorrect old password"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Strength Check: Minimum 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special character
+        password_regex = r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?\":{}|<>_\-+=\[\]\\/`~';]).{8,}$"
+        if not re.match(password_regex, new_password):
+            return Response({
+                "error": "Password does not meet strength requirements: Minimum 8 characters, at least one uppercase letter, one lowercase letter, one number, and one special character."
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Verify active 2FA if configured
+        security, created = UserSecurity.objects.get_or_create(user=user)
+        if security.two_factor_enabled:
+            if not code:
+                return Response({"error": "Google Authenticator 2FA code is required"}, status=status.HTTP_400_BAD_REQUEST)
+            raw_secret = decrypt_totp_secret(security.two_factor_secret)
+            totp = pyotp.TOTP(raw_secret)
+            if not totp.verify(str(code), valid_window=1):
+                log_security_action(user, "PASSWORD_CHANGE_FAILED", request, "Invalid 2FA code entered during password change.")
+                return Response({"error": "Invalid Google Authenticator code"}, status=status.HTTP_400_BAD_REQUEST)
+                
+        # Set new password
+        user.set_password(new_password)
+        user.save()
+        
+        security.must_change_password = False
+        security.password_changed_at = timezone.now()
+        security.save()
+        
+        log_security_action(user, "PASSWORD_CHANGED", request, "Profile password changed successfully.")
+        
+        return Response({"success": "Password changed successfully"})
+
+
+class AdminReset2FAView(APIView):
+    """
+    Allows Super Admins to reset user's Google 2FA settings.
+    """
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        from .models import UserSecurity
+        from .utils import log_security_action
+        
+        user_id = request.data.get('user_id')
+        if not user_id:
+            return Response({"error": "Missing user_id parameter"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        user = get_object_or_404(User, id=user_id)
+        security, created = UserSecurity.objects.get_or_create(user=user)
+        
+        security.two_factor_secret = None
+        security.two_factor_enabled = False
+        security.two_factor_confirmed_at = None
+        security.force_two_factor_setup = True
+        security.save()
+        
+        # Log Audits
+        log_security_action(request.user, "ADMIN_RESET_2FA", request, f"Google 2FA security configuration reset for user: {user.username}.")
+        log_security_action(user, "2FA_RESET_BY_ADMIN", request, f"Google 2FA security configuration reset by Administrator: {request.user.username}.")
+        
+        return Response({"success": f"2FA reset successfully for user {user.username}. They will be forced to setup 2FA again on next login."})
+
+
+class AdminResetPasswordView(APIView):
+    """
+    Allows Super Admins to reset user passwords and toggle force change options.
+    """
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        import re
+        from .models import UserSecurity
+        from .utils import log_security_action
+        
+        user_id = request.data.get('user_id')
+        new_password = request.data.get('new_password')
+        force_change = request.data.get('force_change', True)
+        
+        if not user_id or not new_password:
+            return Response({"error": "user_id and new_password fields are required"}, status=status.HTTP_400_BAD_REQUEST)
+            
+        user = get_object_or_404(User, id=user_id)
+        
+        # Strength check on admin password setting
+        password_regex = r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?\":{}|<>_\-+=\[\]\\/`~';]).{8,}$"
+        if not re.match(password_regex, new_password):
+            return Response({
+                "error": "Password does not meet strength requirements: Minimum 8 characters, at least one uppercase letter, one lowercase letter, one number, and one special character."
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        user.set_password(new_password)
+        user.save()
+        
+        security, created = UserSecurity.objects.get_or_create(user=user)
+        security.must_change_password = force_change
+        security.save()
+        
+        # Log Audits
+        log_security_action(request.user, "ADMIN_RESET_PASSWORD", request, f"Reset password for user: {user.username}. Forced password change: {force_change}.")
+        log_security_action(user, "PASSWORD_RESET_BY_ADMIN", request, f"Password reset by Administrator: {request.user.username}. Force password change enabled: {force_change}.")
+        
+        return Response({"success": f"Password reset successfully for user {user.username}."})
+

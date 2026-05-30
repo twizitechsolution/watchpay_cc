@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-PayNex Integration Test Script & Developer SDK Demo
-This script demonstrates how a Merchant Website integrates with the PayNex Aggregator API.
+Winpey Integration Test Script & Developer SDK Demo
+This script demonstrates how a Merchant Website integrates with the Winpey Gateway API.
 It includes:
 1. Signature Generation (SHA256 ASCII sorting)
 2. Creating a Deposit/Pay-in order (automated cashier retrieval)
 3. Requesting a Payout/Withdrawal settlement
-4. Simulating and verifying inbound webhook callbacks from PayNex
+4. Simulating and verifying inbound webhook callbacks from Winpey
 """
 
 import hashlib
@@ -16,11 +16,11 @@ import sys
 # Replace with your actual credentials generated from the Super Admin Panel
 API_KEY = "YOUR_API_KEY_HERE"
 API_SECRET = "YOUR_API_SECRET_HERE"
-BASE_URL = "http://localhost:8000"  # or direct public IP if deployed
+BASE_URL = "https://winpey.com"  # or direct public IP if deployed
 
 def generate_signature(params: dict, secret_key: str) -> str:
     """
-    Shared signature utility (matches PayNex & RSPay specifications).
+    Shared signature utility (matches Winpey & RSPay specifications).
     1. Removes 'sign' key.
     2. Excludes empty/None/null values.
     3. Alphabetically sorts keys.

@@ -1,5 +1,5 @@
 // API client helper for communicating with the Django backend
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const BASE_URL = import.meta.env.VITE_API_URL || 'https://winpey.com';
 
 class ApiClient {
   constructor() {

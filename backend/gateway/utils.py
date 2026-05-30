@@ -78,9 +78,8 @@ class RSPayClient:
         
         # Generate signature
         sign_val = generate_signature(data, self.secret_key)
-        # Exception: Balance API (/apii/bal) -> UPPERCASE hex output
-        if path == '/apii/bal':
-            sign_val = sign_val.upper()
+        
+        # Always send lowercase sign
         data['sign'] = sign_val
         
         logger.info(f"[RSPAY DEBUG] Endpoint: {path}")
@@ -213,3 +212,56 @@ class RSPayClient:
             "merchantOrderId": str(merchant_order_id)
         }
         return self._post('/apii/dfOuterPZ', payload)
+
+
+def get_fernet():
+    import base64
+    from django.conf import settings
+    from cryptography.fernet import Fernet
+    import hashlib
+    key = hashlib.sha256(settings.SECRET_KEY.encode()).digest()
+    key_b64 = base64.urlsafe_b64encode(key)
+    return Fernet(key_b64)
+
+def encrypt_totp_secret(plain_text: str) -> str:
+    f = get_fernet()
+    return f.encrypt(plain_text.encode()).decode()
+
+def decrypt_totp_secret(cipher_text: str) -> str:
+    f = get_fernet()
+    return f.decrypt(cipher_text.encode()).decode()
+
+def get_client_ip(request):
+    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+    if x_forwarded_for:
+        return x_forwarded_for.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR')
+
+def log_security_action(user, action, request=None, details=None):
+    from .models import SecurityAuditLog
+    ip = get_client_ip(request) if request else None
+    ua = request.META.get('HTTP_USER_AGENT') if request else None
+    SecurityAuditLog.objects.create(
+        user=user,
+        action=action,
+        ip_address=ip,
+        user_agent=ua,
+        details=details
+    )
+
+def check_rate_limit(key, max_attempts=5, duration=300):
+    from django.core.cache import cache
+    attempts = cache.get(key, 0)
+    if attempts >= max_attempts:
+        return True, 0
+    return False, max_attempts - attempts
+
+def increment_rate_limit(key, duration=300):
+    from django.core.cache import cache
+    attempts = cache.get(key, 0)
+    cache.set(key, attempts + 1, duration)
+
+def clear_rate_limit(key):
+    from django.core.cache import cache
+    cache.delete(key)
+

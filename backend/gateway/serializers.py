@@ -45,7 +45,7 @@ class MerchantSerializer(serializers.ModelSerializer):
         # If user data is provided, create the linked User
         if user_data:
             username = user_data.get('username', merchant.email)
-            password = user_data.get('password', 'PayNexTempPassword123!')
+            password = user_data.get('password', 'WinpeyTempPassword123!')
             user = User.objects.create_user(
                 username=username,
                 email=merchant.email,

@@ -4,7 +4,7 @@ import time
 import requests
 import sys
 
-BASE_URL = "http://localhost:8000"
+BASE_URL = "https://winpey.com"
 
 def generate_signature(params: dict, secret_key: str) -> str:
     filtered = {k: v for k, v in params.items() if k != 'sign'}
@@ -24,7 +24,7 @@ def generate_signature(params: dict, secret_key: str) -> str:
 
 def run_tests():
     print("==================================================")
-    print("PayNex Upstream Extension Connection Verification")
+    print("Winpey Upstream Extension Connection Verification")
     print("==================================================")
     
     # 1. Test Mock UTR Bind Endpoint

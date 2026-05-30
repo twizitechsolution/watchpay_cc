@@ -10,8 +10,8 @@ class PlatformConfig(models.Model):
     rspay_merchant_id = models.CharField(max_length=64, blank=True, null=True)
     rspay_secret_key = models.CharField(max_length=128, blank=True, null=True)
     rspay_base_url = models.CharField(max_length=256, default="https://api.rs-pay.cc")
-    platform_name = models.CharField(max_length=100, default="PayNex")
-    support_email = models.CharField(max_length=100, default="support@paynex.com")
+    platform_name = models.CharField(max_length=100, default="Winpey")
+    support_email = models.CharField(max_length=100, default="support@winpey.com")
 
     def __str__(self):
         return f"{self.platform_name} Platform Config"
@@ -24,25 +24,25 @@ class PlatformConfig(models.Model):
 
 class Merchant(models.Model):
     """
-    Merchant account representing platform client companies.
+    Sub-merchant client details and system balances.
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='merchant_profile', blank=True, null=True)
-    name = models.CharField(max_length=128)
+    user = models.OneToOneField(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="merchant_profile")
+    name = models.CharField(max_length=200)
     email = models.EmailField(unique=True)
     phone = models.CharField(max_length=20, blank=True, null=True)
     
     merchant_id = models.CharField(max_length=32, unique=True, blank=True)
-    api_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
-    api_secret = models.CharField(max_length=64, unique=True, blank=True)
+    api_key = models.UUIDField(default=uuid.uuid4, unique=True)
+    api_secret = models.CharField(max_length=128, blank=True)
     
-    wallet_balance = models.DecimalField(max_digits=18, decimal_places=2, default=0.00)
-    pending_balance = models.DecimalField(max_digits=18, decimal_places=2, default=0.00)
+    wallet_balance = models.DecimalField(max_digits=18, decimal_places=4, default=0.0000)
+    pending_balance = models.DecimalField(max_digits=18, decimal_places=4, default=0.0000)
     
     is_active = models.BooleanField(default=True)
-    notify_url = models.URLField(max_length=256, blank=True, null=True)
-    redirect_url = models.URLField(max_length=256, blank=True, null=True)
-    ip_whitelist = models.TextField(blank=True, null=True, help_text="Comma-separated list of allowed IPs")
+    notify_url = models.URLField(max_length=500, blank=True, null=True)
+    redirect_url = models.URLField(max_length=500, blank=True, null=True)
+    ip_whitelist = models.TextField(blank=True, null=True, help_text="Comma separated list of IPs")
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -54,7 +54,7 @@ class Merchant(models.Model):
         if not self.merchant_id:
             # Auto-generate unique merchant ID
             count = Merchant.objects.count()
-            self.merchant_id = f"PAYNEX_M{count + 1:03d}"
+            self.merchant_id = f"WINPEY_M{count + 1:03d}"
             
         if not self.api_secret:
             # Auto-generate random 32-character hex API secret
@@ -172,3 +172,46 @@ class WebhookLog(models.Model):
 
     def __str__(self):
         return f"WebhookLog {self.direction} - {self.order_type} ({self.created_at})"
+
+
+class UserSecurity(models.Model):
+    """
+    Holds TOTP 2FA configuration, encryption status, and password management states for users.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='security')
+    
+    two_factor_secret = models.CharField(max_length=255, blank=True, null=True, help_text="Encrypted Base32 TOTP secret")
+    two_factor_enabled = models.BooleanField(default=False)
+    two_factor_confirmed_at = models.DateTimeField(blank=True, null=True)
+    force_two_factor_setup = models.BooleanField(default=True)
+    
+    must_change_password = models.BooleanField(default=False)
+    password_changed_at = models.DateTimeField(blank=True, null=True)
+    last_two_factor_verified_at = models.DateTimeField(blank=True, null=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"UserSecurity ({self.user.username})"
+
+
+class SecurityAuditLog(models.Model):
+    """
+    Stores system audit logs for critical security actions.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='security_audit_logs')
+    action = models.CharField(max_length=64, db_index=True)
+    ip_address = models.CharField(max_length=45, blank=True, null=True)
+    user_agent = models.TextField(blank=True, null=True)
+    details = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.action} - {self.user.username if self.user else 'Anonymous'} ({self.created_at})"
+

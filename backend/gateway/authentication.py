@@ -42,3 +42,41 @@ class MerchantAPIAuthentication(authentication.BaseAuthentication):
         else:
             ip = request.META.get('REMOTE_ADDR')
         return ip
+
+
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework.exceptions import AuthenticationFailed
+
+class TwoFactorJWTAuthentication(JWTAuthentication):
+    """
+    Subclasses SimpleJWT JWTAuthentication to enforce mandatory 2FA.
+    Rejects any dashboard request if the token claim is_2fa_verified is False,
+    except for login and 2FA setup/verify endpoints.
+    """
+    def authenticate(self, request):
+        auth_result = super().authenticate(request)
+        if auth_result is None:
+            return None
+            
+        user, token = auth_result
+        
+        # Exclude public APIs, webhooks, mock routes, and the 2FA verify/setup routes
+        path = request.path
+        if path in [
+            '/merchant/auth/login',
+            '/merchant/auth/2fa/setup/init',
+            '/merchant/auth/2fa/setup/verify',
+            '/merchant/auth/2fa/verify',
+        ] or path.startswith('/api/v1/') or path.startswith('/webhook/') or path.startswith('/mock/'):
+            return (user, token)
+            
+        # Ensure UserSecurity exists
+        from .models import UserSecurity
+        security, created = UserSecurity.objects.get_or_create(user=user)
+        
+        # If user has not verified 2FA for this token session
+        if not token.get('is_2fa_verified', False):
+            raise AuthenticationFailed('2FA verification pending')
+            
+        return (user, token)
+
