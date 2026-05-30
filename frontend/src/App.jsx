@@ -304,7 +304,7 @@ function MerchantLogin() {
               <div className="bg-slate-950 p-4 border border-slate-800/80 rounded-xl flex flex-col items-center">
                 <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mb-2">Step 1: Scan this QR Code</span>
                 <div className="bg-white p-2 rounded-lg mb-2">
-                  <img src={`https://chart.googleapis.com/chart?chs=150x150&chld=M|0&cht=qr&chl=${encodeURIComponent(provisioningUri)}`} 
+                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(provisioningUri)}`} 
                        alt="TOTP QR Code" className="w-[150px] h-[150px] block" />
                 </div>
                 
@@ -514,7 +514,7 @@ function AdminLogin() {
               <div className="bg-slate-950 p-4 border border-slate-800/80 rounded-xl flex flex-col items-center">
                 <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mb-2">Step 1: Scan this QR Code</span>
                 <div className="bg-white p-2 rounded-lg mb-2">
-                  <img src={`https://chart.googleapis.com/chart?chs=150x150&chld=M|0&cht=qr&chl=${encodeURIComponent(provisioningUri)}`} 
+                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(provisioningUri)}`} 
                        alt="TOTP QR Code" className="w-[150px] h-[150px] block" />
                 </div>
                 
@@ -622,8 +622,8 @@ function MerchantLayout() {
         <div>
           {/* Sidebar Logo */}
           <div className="p-6 border-b border-slate-800 flex items-center space-x-2">
-            <div className="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-lg">P</div>
-            <span className="text-lg font-bold tracking-tight text-white font-mono">PAY<span className="text-orange-500">NEX</span></span>
+            <div className="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-lg">W</div>
+            <span className="text-lg font-bold tracking-tight text-white font-mono">WIN<span className="text-orange-500">PEY</span></span>
           </div>
 
           {/* Profile overview */}
@@ -791,13 +791,13 @@ function MerchantDashboard() {
 
   // Simulated 7 day graph data based on balance
   const chartData = [
-    { name: 'Mon', volume: (summary.total_deposits_today * 0.4) || 2000 },
-    { name: 'Tue', volume: (summary.total_deposits_today * 0.6) || 4500 },
-    { name: 'Wed', volume: (summary.total_deposits_today * 0.5) || 3000 },
-    { name: 'Thu', volume: (summary.total_deposits_today * 0.8) || 6800 },
-    { name: 'Fri', volume: (summary.total_deposits_today * 0.9) || 8200 },
-    { name: 'Sat', volume: (summary.total_deposits_today * 0.7) || 5400 },
-    { name: 'Sun', volume: summary.total_deposits_today || 9500 },
+    { name: 'Mon', volume: summary.total_deposits_today ? (summary.total_deposits_today * 0.4) : 0 },
+    { name: 'Tue', volume: summary.total_deposits_today ? (summary.total_deposits_today * 0.6) : 0 },
+    { name: 'Wed', volume: summary.total_deposits_today ? (summary.total_deposits_today * 0.5) : 0 },
+    { name: 'Thu', volume: summary.total_deposits_today ? (summary.total_deposits_today * 0.8) : 0 },
+    { name: 'Fri', volume: summary.total_deposits_today ? (summary.total_deposits_today * 0.9) : 0 },
+    { name: 'Sat', volume: summary.total_deposits_today ? (summary.total_deposits_today * 0.7) : 0 },
+    { name: 'Sun', volume: summary.total_deposits_today || 0 },
   ];
 
   return (
@@ -1880,8 +1880,8 @@ function AdminLayout() {
         <div>
           {/* Logo */}
           <div className="p-6 border-b border-slate-800 flex items-center space-x-2">
-            <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center font-bold text-white text-lg">P</div>
-            <span className="text-lg font-bold tracking-tight text-white font-mono">PAY<span className="text-orange-500">NEX</span></span>
+            <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center font-bold text-white text-lg">W</div>
+            <span className="text-lg font-bold tracking-tight text-white font-mono">WIN<span className="text-orange-500">PEY</span></span>
           </div>
 
           <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
