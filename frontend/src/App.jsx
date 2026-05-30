@@ -1053,7 +1053,9 @@ function MerchantDeposits() {
                 <th className="px-6 py-4 font-semibold">Merchant Order ID</th>
                 <th className="px-6 py-4 font-semibold">User</th>
                 <th className="px-6 py-4 font-semibold">Amount</th>
-                <th className="px-6 py-4 font-semibold">Actual amount</th>
+                <th className="px-6 py-4 font-semibold">Received</th>
+                <th className="px-6 py-4 font-semibold">Fee</th>
+                <th className="px-6 py-4 font-semibold">Net Credit</th>
                 <th className="px-6 py-4 font-semibold">Status</th>
                 <th className="px-6 py-4 font-semibold">UTR</th>
                 <th className="px-6 py-4 font-semibold">Action</th>
@@ -1062,13 +1064,13 @@ function MerchantDeposits() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-8">
+                  <td colSpan={10} className="text-center py-8">
                     <RefreshCw className="animate-spin text-orange-500 inline mr-2" size={18} /> Loading...
                   </td>
                 </tr>
               ) : deposits.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-8 text-slate-400">No deposit orders found.</td>
+                  <td colSpan={10} className="text-center py-8 text-slate-400">No deposit orders found.</td>
                 </tr>
               ) : (
                 deposits.map((item, idx) => (
@@ -1078,6 +1080,8 @@ function MerchantDeposits() {
                     <td className="px-6 py-4 font-medium text-slate-800">{item.user_name}</td>
                     <td className="px-6 py-4 font-semibold text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
                     <td className="px-6 py-4 font-semibold text-slate-800">{parseFloat(item.actual_amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-bold text-green-600">{parseFloat(item.net_amount || 0).toFixed(2)} {item.currency}</td>
                     <td className="px-6 py-4">
                       <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
                         item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
@@ -1265,7 +1269,9 @@ function MerchantWithdrawals() {
                 <th className="px-6 py-4 font-semibold">Payee Name</th>
                 <th className="px-6 py-4 font-semibold">Account number</th>
                 <th className="px-6 py-4 font-semibold">IFSC Code</th>
-                <th className="px-6 py-4 font-semibold">Amount</th>
+                <th className="px-6 py-4 font-semibold">Payout Disbursed</th>
+                <th className="px-6 py-4 font-semibold">Surcharge Fee</th>
+                <th className="px-6 py-4 font-semibold">Total Wallet Debit</th>
                 <th className="px-6 py-4 font-semibold">Status</th>
                 <th className="px-6 py-4 font-semibold">UTR</th>
               </tr>
@@ -1273,13 +1279,13 @@ function MerchantWithdrawals() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-8">
+                  <td colSpan={10} className="text-center py-8">
                     <RefreshCw className="animate-spin text-orange-500 inline mr-2" size={18} /> Loading...
                   </td>
                 </tr>
               ) : withdrawals.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-8 text-slate-400">No withdrawal records found.</td>
+                  <td colSpan={10} className="text-center py-8 text-slate-400">No withdrawal records found.</td>
                 </tr>
               ) : (
                 withdrawals.map((item, idx) => (
@@ -1290,6 +1296,8 @@ function MerchantWithdrawals() {
                     <td className="px-6 py-4 font-mono text-slate-700">{item.account_number}</td>
                     <td className="px-6 py-4 font-mono text-slate-600">{item.ifsc_code}</td>
                     <td className="px-6 py-4 font-semibold text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-bold text-slate-900">{parseFloat(parseFloat(item.amount) + parseFloat(item.fee_charged || 0)).toFixed(2)} {item.currency}</td>
                     <td className="px-6 py-4">
                       <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
                         item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
@@ -2157,6 +2165,10 @@ function AdminMerchants() {
   const [redirectUrl, setRedirectUrl] = useState('');
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('WinpeyTempPassword123!');
+  const [depositFee, setDepositFee] = useState('7.5');
+  const [withdrawalFee, setWithdrawalFee] = useState('7.5');
+  const [editDepositFee, setEditDepositFee] = useState('7.5');
+  const [editWithdrawalFee, setEditWithdrawalFee] = useState('7.5');
 
   const fetchMerchants = async () => {
     setLoading(true);
@@ -2197,6 +2209,8 @@ function AdminMerchants() {
         ip_whitelist: ipWhitelist,
         notify_url: notifyUrl,
         redirect_url: redirectUrl,
+        deposit_fee_percent: parseFloat(depositFee),
+        withdrawal_fee_percent: parseFloat(withdrawalFee),
         user: {
           username: loginUser || email,
           password: loginPass
@@ -2217,19 +2231,38 @@ function AdminMerchants() {
       setNotifyUrl('');
       setRedirectUrl('');
       setLoginUser('');
+      setDepositFee('7.5');
+      setWithdrawalFee('7.5');
     } catch (err) {
       notify(err.message || 'Failed to create merchant', 'error');
     }
   };
 
   const handleOpenSecurityModal = (item) => {
-    if (!item.user) {
-      notify('This merchant does not have an associated login user account.', 'error');
-      return;
-    }
     setSecurityMerchant(item);
     setSecurityResetPass('');
     setSecurityForcePassChange(true);
+    setEditDepositFee(item.deposit_fee_percent !== undefined ? item.deposit_fee_percent.toString() : '7.5');
+    setEditWithdrawalFee(item.withdrawal_fee_percent !== undefined ? item.withdrawal_fee_percent.toString() : '7.5');
+  };
+
+  const handleSaveFees = async (e) => {
+    e.preventDefault();
+    if (!securityMerchant) return;
+    setSecurityLoading(true);
+    try {
+      await api.patch(`/admin-api/merchants/${securityMerchant.id}/`, {
+        deposit_fee_percent: parseFloat(editDepositFee),
+        withdrawal_fee_percent: parseFloat(editWithdrawalFee)
+      });
+      notify('Transaction fee percentages updated successfully.');
+      setSecurityMerchant(null);
+      fetchMerchants();
+    } catch (err) {
+      notify(err.message || 'Failed to update fees', 'error');
+    } finally {
+      setSecurityLoading(false);
+    }
   };
 
   const handleReset2FA = async () => {
@@ -2297,6 +2330,8 @@ function AdminMerchants() {
                 <th className="px-6 py-4 font-semibold">Email</th>
                 <th className="px-6 py-4 font-semibold">Wallet balance</th>
                 <th className="px-6 py-4 font-semibold">Pending balance</th>
+                <th className="px-6 py-4 font-semibold">Deposit Fee</th>
+                <th className="px-6 py-4 font-semibold">Withdraw Fee</th>
                 <th className="px-6 py-4 font-semibold">Active Status</th>
                 <th className="px-6 py-4 font-semibold">API Credentials</th>
               </tr>
@@ -2304,13 +2339,13 @@ function AdminMerchants() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-8">
+                  <td colSpan={9} className="text-center py-8">
                     <RefreshCw className="animate-spin text-indigo-600 inline mr-2" size={18} /> Loading merchants...
                   </td>
                 </tr>
               ) : merchants.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-8 text-slate-400">No merchants created yet.</td>
+                  <td colSpan={9} className="text-center py-8 text-slate-400">No merchants created yet.</td>
                 </tr>
               ) : (
                 merchants.map((item, idx) => (
@@ -2320,6 +2355,8 @@ function AdminMerchants() {
                     <td className="px-6 py-4 text-slate-600">{item.email}</td>
                     <td className="px-6 py-4 font-bold text-slate-800">{parseFloat(item.wallet_balance).toFixed(2)} INR</td>
                     <td className="px-6 py-4 font-semibold text-slate-500">{parseFloat(item.pending_balance).toFixed(2)} INR</td>
+                    <td className="px-6 py-4 font-semibold text-slate-600">{parseFloat(item.deposit_fee_percent || 7.5).toFixed(2)}%</td>
+                    <td className="px-6 py-4 font-semibold text-slate-600">{parseFloat(item.withdrawal_fee_percent || 7.5).toFixed(2)}%</td>
                     <td className="px-6 py-4">
                       <button onClick={() => handleToggleActive(item)}
                               className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
@@ -2400,6 +2437,20 @@ function AdminMerchants() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Deposit Fee %</label>
+                  <input type="number" step="0.01" min="0" max="100" value={depositFee} onChange={e => setDepositFee(e.target.value)} required
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="7.5" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Withdrawal Fee %</label>
+                  <input type="number" step="0.01" min="0" max="100" value={withdrawalFee} onChange={e => setWithdrawalFee(e.target.value)} required
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="7.5" />
+                </div>
+              </div>
+
               {/* Login Profile */}
               <div className="border-t border-slate-100 pt-4 space-y-4">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Initialize Portal Login Profile</h4>
@@ -2468,12 +2519,37 @@ function AdminMerchants() {
             <div className="flex justify-between items-center pb-4 border-b border-slate-100">
               <div>
                 <h3 className="font-bold text-slate-800 text-base flex items-center space-x-2">
-                  <Shield size={18} className="text-red-500" />
-                  <span>Security Controls: {securityMerchant.name}</span>
+                  <Shield size={18} className="text-indigo-600" />
+                  <span>Security & Fee Controls: {securityMerchant.name}</span>
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">Manage user account credentials and two-factor authentication.</p>
+                <p className="text-xs text-slate-400 mt-1">Configure transaction fee margins and manage credentials.</p>
               </div>
               <button onClick={() => !securityLoading && setSecurityMerchant(null)} className="text-slate-400 hover:text-slate-600 text-lg">×</button>
+            </div>
+
+            {/* Transaction Fee Settings */}
+            <div className="space-y-3 pb-6 border-b border-slate-100">
+              <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Transaction Fee Settings</h4>
+              <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1.5">Deposit Fee %</label>
+                    <input type="number" step="0.01" min="0" max="100" value={editDepositFee} onChange={e => setEditDepositFee(e.target.value)} required
+                           className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1.5">Withdrawal Fee %</label>
+                    <input type="number" step="0.01" min="0" max="100" value={editWithdrawalFee} onChange={e => setEditWithdrawalFee(e.target.value)} required
+                           className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button type="button" onClick={handleSaveFees} disabled={securityLoading}
+                          className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-xl text-xs transition shadow-lg shadow-indigo-600/10 disabled:opacity-50">
+                    {securityLoading ? 'Saving...' : 'Save Fee Rates'}
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Reset 2FA Section */}
@@ -2563,6 +2639,8 @@ function AdminDeposits() {
               <th className="px-6 py-4 font-semibold">Merchant Order ID</th>
               <th className="px-6 py-4 font-semibold">Amount</th>
               <th className="px-6 py-4 font-semibold">Received</th>
+              <th className="px-6 py-4 font-semibold">Fee</th>
+              <th className="px-6 py-4 font-semibold">Net Credit</th>
               <th className="px-6 py-4 font-semibold">Status</th>
               <th className="px-6 py-4 font-semibold">UTR</th>
             </tr>
@@ -2570,13 +2648,13 @@ function AdminDeposits() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={7} className="text-center py-8">
+                <td colSpan={9} className="text-center py-8">
                   <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
                 </td>
               </tr>
             ) : deps.length === 0 ? (
               <tr>
-                <td colSpan={7} className="text-center py-8 text-slate-400">No deposits recorded.</td>
+                <td colSpan={9} className="text-center py-8 text-slate-400">No deposits recorded.</td>
               </tr>
             ) : (
               deps.map((item, idx) => (
@@ -2585,7 +2663,9 @@ function AdminDeposits() {
                   <td className="px-6 py-4 font-semibold font-mono text-slate-700">{item.platform_order_id}</td>
                   <td className="px-6 py-4 font-mono text-slate-500">{item.merchant_order_id}</td>
                   <td className="px-6 py-4 text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4 text-slate-800 font-semibold text-green-600">{parseFloat(item.actual_amount).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4 text-slate-800 font-semibold">{parseFloat(item.actual_amount).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4 font-bold text-green-600">{parseFloat(item.net_amount || 0).toFixed(2)} {item.currency}</td>
                   <td className="px-6 py-4">
                     <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
                       item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
@@ -2633,7 +2713,9 @@ function AdminWithdrawals() {
               <th className="px-6 py-4 font-semibold">Merchant Client</th>
               <th className="px-6 py-4 font-semibold">Platform Order ID</th>
               <th className="px-6 py-4 font-semibold">Payee bank details</th>
-              <th className="px-6 py-4 font-semibold">Amount</th>
+              <th className="px-6 py-4 font-semibold">Payout Disbursed</th>
+              <th className="px-6 py-4 font-semibold">Surcharge Fee</th>
+              <th className="px-6 py-4 font-semibold">Total Wallet Debit</th>
               <th className="px-6 py-4 font-semibold">Status</th>
               <th className="px-6 py-4 font-semibold">UTR</th>
             </tr>
@@ -2641,13 +2723,13 @@ function AdminWithdrawals() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="text-center py-8">
+                <td colSpan={8} className="text-center py-8">
                   <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
                 </td>
               </tr>
             ) : wds.length === 0 ? (
               <tr>
-                <td colSpan={6} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
+                <td colSpan={8} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
               </tr>
             ) : (
               wds.map((item, idx) => (
@@ -2659,6 +2741,8 @@ function AdminWithdrawals() {
                     <p className="font-mono text-[10px] text-slate-500">Acc: {item.account_number} | IFSC: {item.ifsc_code}</p>
                   </td>
                   <td className="px-6 py-4 text-slate-800 font-semibold">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
+                  <td className="px-6 py-4 font-bold text-slate-900">{parseFloat(parseFloat(item.amount) + parseFloat(item.fee_charged || 0)).toFixed(2)} {item.currency}</td>
                   <td className="px-6 py-4">
                     <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
                       item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :

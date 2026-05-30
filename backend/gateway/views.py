@@ -233,14 +233,20 @@ class PublicPayoutCreateView(APIView):
             with transaction.atomic():
                 # Lock merchant balance row to prevent double spending
                 locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
-                if locked_merchant.wallet_balance < amount:
+                
+                # Calculate fee (Surcharge on wallet balance)
+                fee_rate = locked_merchant.withdrawal_fee_percent or Decimal('7.50')
+                fee_charged = amount * (fee_rate / Decimal('100.0'))
+                total_deducted = amount + fee_charged
+                
+                if locked_merchant.wallet_balance < total_deducted:
                     return Response({
                         "status": "0",
-                        "message": "do not have enough money to pay"
+                        "message": f"Insufficient balance to cover withdrawal and transaction fee. Required: {total_deducted} INR (including {fee_charged} INR fee)."
                     }, status=status.HTTP_400_BAD_REQUEST)
                     
-                # Deduct balance and hold in pending
-                locked_merchant.wallet_balance -= amount
+                # Deduct balance (amount + fee) and hold amount in pending
+                locked_merchant.wallet_balance -= total_deducted
                 locked_merchant.pending_balance += amount
                 locked_merchant.save()
                 
@@ -250,6 +256,8 @@ class PublicPayoutCreateView(APIView):
                     merchant_order_id=merchant_order_id,
                     platform_order_id=platform_order_id,
                     amount=amount,
+                    fee_charged=fee_charged,
+                    net_amount=amount,
                     currency=currency,
                     account_name=account_name,
                     account_number=account_number,
@@ -326,8 +334,10 @@ class PublicPayoutCreateView(APIView):
             # If RSPay failed immediately, release pending funds back to wallet balance
             with transaction.atomic():
                 locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
+                # Refund both amount and fee (total surcharged deduction)
+                total_refund = amount + order.fee_charged
                 locked_merchant.pending_balance -= amount
-                locked_merchant.wallet_balance += amount
+                locked_merchant.wallet_balance += total_refund
                 locked_merchant.save()
                 
                 order.status = 'FAILED'
@@ -428,10 +438,17 @@ def process_deposit_callback_data(payload: dict) -> str:
             
             # Update status (1=SUCCESS, 2=PROCESSING, 3=FAILED, 4=PARTIAL)
             if state in (1, 4):
-                # Credit Merchant wallet
-                merchant.wallet_balance += actual_amount
+                # Calculate platform deposit fee
+                fee_rate = merchant.deposit_fee_percent or Decimal('7.50')
+                fee = actual_amount * (fee_rate / Decimal('100.0'))
+                net_amount = actual_amount - fee
+                
+                # Credit Merchant wallet with net amount
+                merchant.wallet_balance += net_amount
                 merchant.save()
                 
+                order.fee_charged = fee
+                order.net_amount = net_amount
                 order.status = 'SUCCESS' if state == 1 else 'PARTIAL'
             elif state == 3:
                 order.status = 'FAILED'
@@ -544,9 +561,10 @@ def rspay_payout_webhook(request):
                     
                     order.status = 'SUCCESS'
                 elif state == 3:
-                    # Release pending balance back to available balance
+                    # Release pending balance and refund both amount and fee back to wallet
+                    total_refund = order.amount + order.fee_charged
                     merchant.pending_balance -= order.amount
-                    merchant.wallet_balance += order.amount
+                    merchant.wallet_balance += total_refund
                     merchant.save()
                     
                     order.status = 'FAILED'
@@ -780,9 +798,13 @@ class MerchantWithdrawalRequestView(APIView):
         except Exception:
             return Response({"error": "Invalid amount range"}, status=400)
             
-        # Verify merchant balance
-        if merchant.wallet_balance < amount:
-            return Response({"error": "do not have enough money to pay"}, status=400)
+        # Calculate fee (Surcharge on wallet balance)
+        fee_rate = merchant.withdrawal_fee_percent or Decimal('7.50')
+        fee_charged = amount * (fee_rate / Decimal('100.0'))
+        total_deducted = amount + fee_charged
+        
+        if merchant.wallet_balance < total_deducted:
+            return Response({"error": f"Insufficient balance to cover withdrawal and transaction fee. Required: {total_deducted} INR (including {fee_charged} INR fee)."}, status=400)
             
         # Auto-create merchant order ID
         merchant_order_id = f"WD_{int(timezone.now().timestamp() * 1000)}"
@@ -792,7 +814,7 @@ class MerchantWithdrawalRequestView(APIView):
         try:
             with transaction.atomic():
                 locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
-                locked_merchant.wallet_balance -= amount
+                locked_merchant.wallet_balance -= total_deducted
                 locked_merchant.pending_balance += amount
                 locked_merchant.save()
                 
@@ -801,6 +823,8 @@ class MerchantWithdrawalRequestView(APIView):
                     merchant_order_id=merchant_order_id,
                     platform_order_id=platform_order_id,
                     amount=amount,
+                    fee_charged=fee_charged,
+                    net_amount=amount,
                     account_name=account_name,
                     account_number=account_number,
                     ifsc_code=ifsc_code,
@@ -841,8 +865,9 @@ class MerchantWithdrawalRequestView(APIView):
             # Release balance
             with transaction.atomic():
                 locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
+                total_refund = amount + order.fee_charged
                 locked_merchant.pending_balance -= amount
-                locked_merchant.wallet_balance += amount
+                locked_merchant.wallet_balance += total_refund
                 locked_merchant.save()
                 
                 order.status = 'FAILED'

@@ -35,7 +35,8 @@ class MerchantSerializer(serializers.ModelSerializer):
             'merchant_id', 'api_key', 'api_secret', 
             'wallet_balance', 'pending_balance', 
             'is_active', 'notify_url', 'redirect_url', 
-            'ip_whitelist', 'created_at', 'updated_at'
+            'ip_whitelist', 'deposit_fee_percent', 'withdrawal_fee_percent',
+            'created_at', 'updated_at'
         ]
 
     def create(self, validated_data):

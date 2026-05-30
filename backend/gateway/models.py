@@ -44,6 +44,9 @@ class Merchant(models.Model):
     redirect_url = models.URLField(max_length=500, blank=True, null=True)
     ip_whitelist = models.TextField(blank=True, null=True, help_text="Comma separated list of IPs")
     
+    deposit_fee_percent = models.DecimalField(max_digits=5, decimal_places=2, default=7.50)
+    withdrawal_fee_percent = models.DecimalField(max_digits=5, decimal_places=2, default=7.50)
+    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -83,6 +86,8 @@ class DepositOrder(models.Model):
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     actual_amount = models.DecimalField(max_digits=18, decimal_places=2, default=0.00)
     currency = models.CharField(max_length=10, default='INR')
+    fee_charged = models.DecimalField(max_digits=18, decimal_places=4, default=0.0000)
+    net_amount = models.DecimalField(max_digits=18, decimal_places=4, default=0.0000)
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default='PENDING', db_index=True)
     
     pay_url = models.TextField(blank=True, null=True)
@@ -124,6 +129,8 @@ class WithdrawalOrder(models.Model):
     
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     currency = models.CharField(max_length=10, default='INR')
+    fee_charged = models.DecimalField(max_digits=18, decimal_places=4, default=0.0000)
+    net_amount = models.DecimalField(max_digits=18, decimal_places=4, default=0.0000)
     
     account_name = models.CharField(max_length=128)
     account_number = models.CharField(max_length=64)
