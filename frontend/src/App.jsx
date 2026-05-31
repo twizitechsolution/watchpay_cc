@@ -1058,19 +1058,20 @@ function MerchantDeposits() {
                 <th className="px-6 py-4 font-semibold">Net Credit</th>
                 <th className="px-6 py-4 font-semibold">Status</th>
                 <th className="px-6 py-4 font-semibold">UTR</th>
+                <th className="px-6 py-4 font-semibold">Date & Time</th>
                 <th className="px-6 py-4 font-semibold">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="text-center py-8">
+                  <td colSpan={11} className="text-center py-8">
                     <RefreshCw className="animate-spin text-orange-500 inline mr-2" size={18} /> Loading...
                   </td>
                 </tr>
               ) : deposits.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="text-center py-8 text-slate-400">No deposit orders found.</td>
+                  <td colSpan={11} className="text-center py-8 text-slate-400">No deposit orders found.</td>
                 </tr>
               ) : (
                 deposits.map((item, idx) => (
@@ -1093,6 +1094,12 @@ function MerchantDeposits() {
                       </span>
                     </td>
                     <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                    <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
+                      {new Date(item.created_at).toLocaleString('en-IN', {
+                        day: '2-digit', month: '2-digit', year: 'numeric',
+                        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+                      })}
+                    </td>
                     <td className="px-6 py-4">
                       <button onClick={() => setSelectedOrder(item)}
                               className="text-xs font-bold text-orange-500 hover:text-orange-600 flex items-center">
@@ -1274,18 +1281,19 @@ function MerchantWithdrawals() {
                 <th className="px-6 py-4 font-semibold">Total Wallet Debit</th>
                 <th className="px-6 py-4 font-semibold">Status</th>
                 <th className="px-6 py-4 font-semibold">UTR</th>
+                <th className="px-6 py-4 font-semibold">Date & Time</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="text-center py-8">
+                  <td colSpan={11} className="text-center py-8">
                     <RefreshCw className="animate-spin text-orange-500 inline mr-2" size={18} /> Loading...
                   </td>
                 </tr>
               ) : withdrawals.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="text-center py-8 text-slate-400">No withdrawal records found.</td>
+                  <td colSpan={11} className="text-center py-8 text-slate-400">No withdrawal records found.</td>
                 </tr>
               ) : (
                 withdrawals.map((item, idx) => (
@@ -1308,6 +1316,12 @@ function MerchantWithdrawals() {
                       </span>
                     </td>
                     <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                    <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
+                      {new Date(item.created_at).toLocaleString('en-IN', {
+                        day: '2-digit', month: '2-digit', year: 'numeric',
+                        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+                      })}
+                    </td>
                   </tr>
                 ))
               )}
@@ -2643,18 +2657,19 @@ function AdminDeposits() {
               <th className="px-6 py-4 font-semibold">Net Credit</th>
               <th className="px-6 py-4 font-semibold">Status</th>
               <th className="px-6 py-4 font-semibold">UTR</th>
+              <th className="px-6 py-4 font-semibold">Date & Time</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={9} className="text-center py-8">
+                <td colSpan={10} className="text-center py-8">
                   <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
                 </td>
               </tr>
             ) : deps.length === 0 ? (
               <tr>
-                <td colSpan={9} className="text-center py-8 text-slate-400">No deposits recorded.</td>
+                <td colSpan={10} className="text-center py-8 text-slate-400">No deposits recorded.</td>
               </tr>
             ) : (
               deps.map((item, idx) => (
@@ -2676,6 +2691,12 @@ function AdminDeposits() {
                     </span>
                   </td>
                   <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                  <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
+                    {new Date(item.created_at).toLocaleString('en-IN', {
+                      day: '2-digit', month: '2-digit', year: 'numeric',
+                      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+                    })}
+                  </td>
                 </tr>
               ))
             )}
@@ -2718,18 +2739,19 @@ function AdminWithdrawals() {
               <th className="px-6 py-4 font-semibold">Total Wallet Debit</th>
               <th className="px-6 py-4 font-semibold">Status</th>
               <th className="px-6 py-4 font-semibold">UTR</th>
+              <th className="px-6 py-4 font-semibold">Date & Time</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={8} className="text-center py-8">
+                <td colSpan={9} className="text-center py-8">
                   <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
                 </td>
               </tr>
             ) : wds.length === 0 ? (
               <tr>
-                <td colSpan={8} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
+                <td colSpan={9} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
               </tr>
             ) : (
               wds.map((item, idx) => (
@@ -2753,6 +2775,12 @@ function AdminWithdrawals() {
                     </span>
                   </td>
                   <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                  <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
+                    {new Date(item.created_at).toLocaleString('en-IN', {
+                      day: '2-digit', month: '2-digit', year: 'numeric',
+                      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+                    })}
+                  </td>
                 </tr>
               ))
             )}

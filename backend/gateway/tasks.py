@@ -260,3 +260,35 @@ def sync_rspay_balance():
     except Exception as ex:
         logger.error(f"RSPay balance sync failed to connect: {ex}")
         return "FAILED"
+
+
+@shared_task
+def auto_expire_pending_deposits():
+    """
+    Periodic Celery task running every minute to automatically fail any pending deposits 
+    that have been in PENDING state for more than 10 minutes (600 seconds) 
+    and notify the merchant's application via webhook callback.
+    """
+    cutoff = timezone.now() - timezone.timedelta(minutes=10)
+    expired_orders = DepositOrder.objects.filter(
+        status='PENDING',
+        created_at__lt=cutoff
+    )
+    
+    expired_count = expired_orders.count()
+    if expired_count > 0:
+        logger.info(f"Auto-expiring {expired_count} pending deposits older than 10 minutes...")
+        for order in expired_orders:
+            try:
+                order.status = 'FAILED'
+                order.completed_at = timezone.now()
+                order.save()
+                
+                # Notify the merchant's game/app immediately
+                forward_deposit_webhook.delay(order.id)
+                logger.info(f"Automatically failed and queued callback for expired deposit order {order.platform_order_id}")
+            except Exception as e:
+                logger.error(f"Error during auto-expiration of order {order.platform_order_id}: {e}")
+                
+        return f"EXPIRED_{expired_count}"
+    return "NO_EXPIRED_ORDERS"

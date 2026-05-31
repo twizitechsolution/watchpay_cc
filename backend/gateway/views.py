@@ -42,6 +42,31 @@ def verify_request_signature(data: dict, secret_key: str) -> bool:
     return received_sign == calculated_sign
 
 
+def check_and_expire_pending_orders():
+    """
+    Utility function to run a JIT check and fail any pending deposits older than 10 minutes.
+    This guarantees that listing views always represent expired states in real-time.
+    """
+    try:
+        cutoff = timezone.now() - timezone.timedelta(minutes=10)
+        expired_orders = DepositOrder.objects.filter(
+            status='PENDING',
+            created_at__lt=cutoff
+        )
+        for order in expired_orders:
+            order.status = 'FAILED'
+            order.completed_at = timezone.now()
+            order.save()
+            # Queue webhook async
+            try:
+                from .tasks import forward_deposit_webhook
+                forward_deposit_webhook.delay(order.id)
+            except Exception as task_err:
+                logger.error(f"Failed to queue callback for JIT expired order {order.platform_order_id}: {task_err}")
+    except Exception as e:
+        logger.error(f"Error in JIT check_and_expire_pending_orders: {e}")
+
+
 # =====================================================================
 # 1. PUBLIC MERCHANT APIS (Protected by custom API Authentication)
 # =====================================================================
@@ -687,6 +712,7 @@ class MerchantDashboardSummaryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        check_and_expire_pending_orders()
         merchant = get_object_or_404(Merchant, user=request.user)
         
         today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -731,6 +757,7 @@ class MerchantDepositListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        check_and_expire_pending_orders()
         merchant = get_object_or_404(Merchant, user=self.request.user)
         queryset = DepositOrder.objects.filter(merchant=merchant)
         
@@ -1040,6 +1067,7 @@ class AdminDashboardStatsView(APIView):
     permission_classes = [IsAdminUser]
 
     def get(self, request):
+        check_and_expire_pending_orders()
         today = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
         start_of_month = timezone.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         
@@ -1159,6 +1187,7 @@ class AdminDepositsListView(generics.ListAPIView):
     permission_classes = [IsAdminUser]
 
     def get_queryset(self):
+        check_and_expire_pending_orders()
         queryset = DepositOrder.objects.all()
         merchant_id = self.request.query_params.get('merchant')
         status_param = self.request.query_params.get('status')
@@ -1510,20 +1539,40 @@ def mock_rspay_balance(request):
 def mock_rspay_query_deposit(request):
     """
     Simulates: POST /apii/in/queryOrder
+    Reads real state from DB to stay 100% in sync.
     """
+    # Call JIT to auto-expire if needed
+    check_and_expire_pending_orders()
+    
     mch_order = request.data.get('merchantOrderId')
-    return Response({
-        "status": "200",
-        "message": "success",
-        "data": {
-            "state": 1,
-            "merchantOrderId": mch_order,
-            "orderId": f"SIM_D{uuid.uuid4().hex[:12].upper()}",
-            "amount": 100.00,
-            "factAmount": 100.00,
-            "utr": "304422678954"
+    try:
+        order = DepositOrder.objects.get(platform_order_id=mch_order)
+        # Map DB status back to RSPay state (1=SUCCESS, 2=PROCESSING, 3=FAILED, 4=PARTIAL)
+        state_map = {
+            'SUCCESS': 1,
+            'PENDING': 2,
+            'FAILED': 3,
+            'PARTIAL': 4
         }
-    })
+        state = state_map.get(order.status, 2)
+        
+        return Response({
+            "status": "200",
+            "message": "success",
+            "data": {
+                "state": state,
+                "merchantOrderId": mch_order,
+                "orderId": order.rspay_order_id or f"SIM_D{uuid.uuid4().hex[:12].upper()}",
+                "amount": float(order.amount),
+                "factAmount": float(order.actual_amount),
+                "utr": order.utr or ""
+            }
+        })
+    except DepositOrder.DoesNotExist:
+        return Response({
+            "status": "400",
+            "message": "Order not found"
+        })
 
 
 @csrf_exempt
@@ -1532,18 +1581,36 @@ def mock_rspay_query_deposit(request):
 def mock_rspay_query_payout(request):
     """
     Simulates: POST /apii/out/queryOrder
+    Reads real state from DB to stay 100% in sync.
     """
     mch_order = request.data.get('merchantOrderId')
-    return Response({
-        "status": "200",
-        "message": "success",
-        "data": {
-            "state": 1,
-            "merchantOrderId": mch_order,
-            "orderId": f"SIM_W{uuid.uuid4().hex[:12].upper()}",
-            "amount": 100.00
+    try:
+        order = WithdrawalOrder.objects.get(platform_order_id=mch_order)
+        # Map DB status back to RSPay state (1=SUCCESS, 2=PROCESSING, 3=FAILED)
+        state_map = {
+            'SUCCESS': 1,
+            'PROCESSING': 2,
+            'PENDING': 2,
+            'FAILED': 3
         }
-    })
+        state = state_map.get(order.status, 2)
+        
+        return Response({
+            "status": "200",
+            "message": "success",
+            "data": {
+                "state": state,
+                "merchantOrderId": mch_order,
+                "orderId": order.rspay_order_id or f"SIM_W{uuid.uuid4().hex[:12].upper()}",
+                "amount": float(order.amount),
+                "utr": order.utr or ""
+            }
+        })
+    except WithdrawalOrder.DoesNotExist:
+        return Response({
+            "status": "400",
+            "message": "Order not found"
+        })
 
 
 @csrf_exempt
@@ -1552,8 +1619,52 @@ def mock_cashier_page(request, platform_order_id):
     GET /mock/cashier/<platform_order_id>/
     Renders a stunning HTML mock checkout cashier page using TailwindCSS directly.
     """
+    # Run the JIT check first to see if this order or other orders have expired!
+    check_and_expire_pending_orders()
+    
     # Fetch the pending deposit order from the platform DB
     order = get_object_or_404(DepositOrder, platform_order_id=platform_order_id)
+    
+    # Check if order is already failed/expired
+    if order.status == 'FAILED':
+        return HttpResponse(f"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Transaction Expired - Winpey</title>
+            <script src="https://cdn.tailwindcss.com"></script>
+            <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+            <style>
+                body {{ font-family: 'Inter', sans-serif; }}
+            </style>
+        </head>
+        <body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 w-full max-w-md shadow-2xl text-center space-y-6">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-950/40 border border-red-500/20 text-red-400">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                </div>
+                <div class="space-y-2">
+                    <h2 class="text-xl font-bold text-white">Payment Request Expired</h2>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        The 10-minute payment window for this transaction has closed. For your security, this transaction has been automatically cancelled.
+                    </p>
+                </div>
+                <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 space-y-2 text-left text-xs text-slate-400 font-mono">
+                    <div><span class="text-slate-500">Order ID:</span> {platform_order_id}</div>
+                    <div><span class="text-slate-500">Status:</span> <span class="text-red-400 font-bold">FAILED / EXPIRED</span></div>
+                    <div><span class="text-slate-500">Timeout Limit:</span> 10 Minutes</div>
+                </div>
+                <p class="text-[11px] text-slate-500">
+                    Please return to your merchant application or game and initiate a new deposit request.
+                </p>
+            </div>
+        </body>
+        </html>
+        """, status=400)
     
     # SECURITY GUARD: Block mock cashier if the order is NOT a test order!
     if not order.is_test:

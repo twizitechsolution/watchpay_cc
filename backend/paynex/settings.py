@@ -151,3 +151,14 @@ CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'UTC'
+
+CELERY_BEAT_SCHEDULE = {
+    'sync-rspay-balance-every-5m': {
+        'task': 'gateway.tasks.sync_rspay_balance',
+        'schedule': 300.0,  # every 5 minutes
+    },
+    'auto-expire-pending-deposits-every-1m': {
+        'task': 'gateway.tasks.auto_expire_pending_deposits',
+        'schedule': 60.0,  # every 1 minute
+    },
+}
