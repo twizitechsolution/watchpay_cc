@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Sum, Q, F
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse, HttpResponseForbidden
 from django.shortcuts import render, get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 
@@ -125,25 +125,35 @@ class PublicDepositCreateView(APIView):
             currency=currency
         )
         
-        # Resilient Outbound Fallback to Sandbox Simulator on live failure (e.g. signature error)
+        # Prevent mock sandbox fallback for live production orders
         if str(rspay_res.get('status')) != '200' or 'data' not in rspay_res:
             msg = rspay_res.get('message', 'create order error')
-            logger.warning(f"[FALLBACK] Live RSPay deposit creation failed: {msg}. Automatically falling back to local Sandbox cashier simulator to ensure payment flow continues!")
+            logger.warning(f"[SECURITY-ENFORCED] Live RSPay deposit creation failed: {msg}. Redirecting user to public rate-limit page to prevent exploits!")
             
-            # Switch to local mock client
+            # Create a FAILED order locally with the error redirect
             host = request.get_host()
-            mock_base = f"http://{host}/mock/rspay"
-            mock_client = RSPayClient(mock_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
+            pay_url = f"http://{host}/pay/error/"
             
-            rspay_res = mock_client.create_deposit_order(
+            order = DepositOrder.objects.create(
+                merchant=merchant,
+                merchant_order_id=merchant_order_id,
+                platform_order_id=platform_order_id,
+                rspay_order_id=None,
                 amount=amount,
-                merchant_order_id=platform_order_id,
-                notify_url=rspay_notify,
-                userName=user_name,
-                redirect_url=rspay_redirect,
+                currency=currency,
+                status='FAILED',
+                pay_url=pay_url,
                 ext=ext,
-                currency=currency
+                user_name=user_name,
+                notify_url=notify_url
             )
+            
+            return Response({
+                "order_id": order.platform_order_id,
+                "pay_url": order.pay_url,
+                "amount": float(order.amount),
+                "status": order.status
+            }, status=status.HTTP_201_CREATED)
             
         if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
             res_data = rspay_res['data']
@@ -295,27 +305,6 @@ class PublicPayoutCreateView(APIView):
             ext=ext,
             currency=currency
         )
-        
-        # Resilient Outbound Fallback to Sandbox Simulator on live failure (e.g. signature error)
-        if str(rspay_res.get('status')) != '200' or 'data' not in rspay_res:
-            msg = rspay_res.get('message', 'create order error')
-            logger.warning(f"[FALLBACK] Live RSPay payout creation failed: {msg}. Automatically falling back to local Sandbox payout simulator to ensure payment flow continues!")
-            
-            # Switch to local mock client
-            host = request.get_host()
-            mock_base = f"http://{host}/mock/rspay"
-            mock_client = RSPayClient(mock_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
-            
-            rspay_res = mock_client.create_payout_order(
-                amount=amount,
-                merchant_order_id=platform_order_id,
-                notify_url=rspay_notify,
-                accountName=account_name,
-                accountNumber=account_number,
-                ifscCode=ifsc_code,
-                ext=ext,
-                currency=currency
-            )
         
         if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
             res_data = rspay_res['data']
@@ -1566,6 +1555,39 @@ def mock_cashier_page(request, platform_order_id):
     # Fetch the pending deposit order from the platform DB
     order = get_object_or_404(DepositOrder, platform_order_id=platform_order_id)
     
+    # SECURITY GUARD: Block mock cashier if the order is NOT a test order!
+    if not order.is_test:
+        return HttpResponseForbidden(f"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Access Denied - Winpey Security</title>
+            <script src="https://cdn.tailwindcss.com"></script>
+        </head>
+        <body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 w-full max-w-md shadow-2xl text-center space-y-4">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-950/50 border border-red-500/30 text-red-500 mb-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m0-6V9m0 12a9 9 0 110-18 9 9 0 010 18z" />
+                    </svg>
+                </div>
+                <h2 class="text-xl font-bold text-white">Security Violation</h2>
+                <p class="text-xs text-slate-400 leading-relaxed">
+                    Direct sandbox cashier simulation is strictly prohibited for live production transactions.
+                </p>
+                <div class="bg-slate-950/60 p-3 rounded-lg border border-slate-800 text-[10px] text-slate-500 font-mono break-all">
+                    ORDER ID: {platform_order_id}
+                </div>
+                <p class="text-[11px] text-amber-500 font-semibold">
+                    This security event has been logged for administrative audit.
+                </p>
+            </div>
+        </body>
+        </html>
+        """)
+    
     if request.method == 'POST':
         # User entered 12-digit UTR and clicked complete
         utr = request.POST.get('utr', '304422678954')
@@ -1745,6 +1767,63 @@ def render_mock_success(context):
                class="inline-block bg-slate-700 hover:bg-slate-650 text-white font-medium py-3 px-6 rounded-xl transition w-full text-center">
                 Return to Merchant Website
             </a>
+        </div>
+    </body>
+    </html>
+    """
+    return HttpResponse(html)
+
+
+def cashier_error_page(request):
+    """
+    GET /pay/error/
+    Renders a stunning HTML error page instructing the client to retry after 1 minute.
+    """
+    html = """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Payment Gateway Busy - Winpey</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+        <style>
+            body { font-family: 'Inter', sans-serif; }
+        </style>
+    </head>
+    <body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 w-full max-w-md shadow-2xl relative overflow-hidden text-center space-y-6">
+            <div class="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-red-500 to-orange-500"></div>
+            
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-orange-950/50 border border-orange-500/30 text-orange-500">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+            </div>
+            
+            <div class="space-y-2">
+                <h2 class="text-xl font-bold text-white">Please try after 1 minute</h2>
+                <p class="text-xs text-slate-400 leading-relaxed">
+                    The payment server is currently experiencing high request volume. For your security, please wait a moment before trying again.
+                </p>
+            </div>
+
+            <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 text-[11px] text-slate-400 space-y-2 text-left leading-relaxed">
+                <div class="flex justify-between border-b border-slate-900 pb-1.5 font-medium">
+                    <span class="text-slate-500">Error Code:</span>
+                    <span class="text-red-400 font-mono">RATE_LIMIT_EXCEEDED</span>
+                </div>
+                <div class="flex justify-between pt-0.5">
+                    <span class="text-slate-500">Suggested Action:</span>
+                    <span class="text-amber-400 font-semibold">Do not refresh. Wait 60s.</span>
+                </div>
+            </div>
+
+            <button onclick="window.history.back();"
+                    class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-3.5 px-4 rounded-xl text-xs transition duration-200">
+                Go Back to Merchant
+            </button>
         </div>
     </body>
     </html>

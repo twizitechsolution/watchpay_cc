@@ -15,7 +15,7 @@ from .views import (
     AdminRSPayBalanceView, AdminRSPayTestConnectionView, PlatformConfigView,
     AdminRSPayCheckUtrView, AdminRSPayReceiptView,
     mock_rspay_create_deposit, mock_rspay_create_payout,
-    mock_rspay_balance, mock_cashier_page,
+    mock_rspay_balance, mock_cashier_page, cashier_error_page,
     mock_rspay_query_deposit, mock_rspay_query_payout,
     mock_rspay_bind_utr, mock_rspay_check_utr, mock_rspay_receipt,
     Merchant2FASetupInitView, Merchant2FASetupVerifyView,
@@ -79,5 +79,6 @@ urlpatterns = [
     path('mock/rspay/apii/in/utr/bu', mock_rspay_bind_utr, name='mock-rspay-bind-utr'),
     path('mock/rspay/apii/in/utr/cha', mock_rspay_check_utr, name='mock-rspay-check-utr'),
     path('mock/rspay/apii/dfOuterPZ', mock_rspay_receipt, name='mock-rspay-receipt'),
+    path('pay/error/', cashier_error_page, name='pay-error'),
     path('mock/cashier/<str:platform_order_id>/', mock_cashier_page, name='mock-cashier-page'),
 ]
