@@ -589,12 +589,18 @@ function MerchantLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const merchantJson = localStorage.getItem('paynex_merchant');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   
   useEffect(() => {
     if (!localStorage.getItem('paynex_access_token') || localStorage.getItem('paynex_is_admin')) {
       navigate('/merchant/login');
     }
   }, [navigate]);
+
+  useEffect(() => {
+    // Auto close sidebar when route changes on mobile
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
 
   if (!merchantJson) return null;
   const merchant = JSON.parse(merchantJson);
@@ -615,67 +621,102 @@ function MerchantLayout() {
     { label: 'Security Settings', path: '/merchant/security', icon: <Shield size={18} /> },
   ];
 
-  return (
-    <div className="min-h-screen bg-slate-50 flex">
-      {/* Sidebar: Dark Navy */}
-      <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
-        <div>
-          {/* Sidebar Logo */}
-          <div className="p-6 border-b border-slate-800 flex items-center space-x-2">
+  const renderSidebarContent = () => (
+    <>
+      <div>
+        {/* Sidebar Logo */}
+        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center space-x-2">
             <div className="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-lg">W</div>
             <span className="text-lg font-bold tracking-tight text-white font-mono">WIN<span className="text-orange-500">PEY</span></span>
           </div>
-
-          {/* Profile overview */}
-          <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
-            <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">Client Profile</p>
-            <p className="text-sm font-semibold text-white truncate mt-0.5">{merchant.name}</p>
-            <p className="text-xs text-orange-400 font-mono mt-0.5">{merchant.merchant_id}</p>
-          </div>
-
-          {/* Navigation Links */}
-          <nav className="p-4 space-y-1.5">
-            {navItems.map((item, idx) => {
-              const active = location.pathname === item.path;
-              return (
-                <Link key={idx} to={item.path}
-                      className={`flex items-center space-x-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
-                  {item.icon}
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Sidebar Footer */}
-        <div className="p-4 border-t border-slate-850">
-          <button onClick={handleLogout}
-                  className="flex items-center space-x-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-850 hover:text-red-400 transition">
-            <LogOut size={18} />
-            <span>Sign Out</span>
+          {/* Mobile close button */}
+          <button onClick={() => setMobileMenuOpen(false)} className="md:hidden text-slate-450 hover:text-white transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
         </div>
+
+        {/* Profile overview */}
+        <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
+          <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">Client Profile</p>
+          <p className="text-sm font-semibold text-white truncate mt-0.5">{merchant.name}</p>
+          <p className="text-xs text-orange-400 font-mono mt-0.5">{merchant.merchant_id}</p>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="p-4 space-y-1.5">
+          {navItems.map((item, idx) => {
+            const active = location.pathname === item.path;
+            return (
+              <Link key={idx} to={item.path}
+                    className={`flex items-center space-x-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
+                {item.icon}
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Sidebar Footer */}
+      <div className="p-4 border-t border-slate-850">
+        <button onClick={handleLogout}
+                className="flex items-center space-x-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-850 hover:text-red-400 transition">
+          <LogOut size={18} />
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex">
+      {/* Sidebar Desktop: Dark Navy */}
+      <aside className="hidden md:flex w-64 bg-slate-900 text-slate-300 flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
+        {renderSidebarContent()}
       </aside>
 
+      {/* Sidebar Mobile Overlay/Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          {/* Backdrop */}
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity" onClick={() => setMobileMenuOpen(false)}></div>
+          {/* Panel */}
+          <aside className="relative flex w-64 bg-slate-900 text-slate-300 flex-col justify-between shadow-2xl z-50 animate-slide-in">
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
       {/* Main Content Area */}
-      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto">
+      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto w-full">
         {/* Top Header */}
-        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-8 py-4 flex-shrink-0">
-          <h2 className="text-lg font-bold text-slate-800">
-            {navItems.find(item => item.path === location.pathname)?.label || 'Merchant Panel'}
-          </h2>
+        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-4 md:px-8 py-4 flex-shrink-0">
+          <div className="flex items-center">
+            {/* Hamburger Trigger */}
+            <button onClick={() => setMobileMenuOpen(true)}
+                    className="md:hidden mr-3 p-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-650 hover:bg-slate-100 transition">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <h2 className="text-base md:text-lg font-bold text-slate-800 truncate">
+              {navItems.find(item => item.path === location.pathname)?.label || 'Merchant Panel'}
+            </h2>
+          </div>
           
-          <div className="flex items-center space-x-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">Merchant Client</span>
-            <div className="w-9 h-9 bg-orange-100 border border-orange-200 rounded-full flex items-center justify-center text-orange-600 font-bold text-sm">
+          <div className="flex items-center space-x-2 md:space-x-4">
+            <span className="hidden sm:inline-block text-[10px] md:text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">Merchant Client</span>
+            <div className="w-8 h-8 md:w-9 md:h-9 bg-orange-100 border border-orange-200 rounded-full flex items-center justify-center text-orange-600 font-bold text-sm">
               {merchant.name.charAt(0).toUpperCase()}
             </div>
           </div>
         </header>
 
         {/* Content Body */}
-        <div className="p-8 flex-grow">
+        <div className="p-4 md:p-8 flex-grow">
           <Routes>
             <Route path="dashboard" element={<MerchantDashboard />} />
             <Route path="deposits" element={<MerchantDeposits />} />
@@ -989,26 +1030,35 @@ function MerchantDashboard() {
 function MerchantDeposits() {
   const [deposits, setDeposits] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null); // Drawer metadata
+
+  // Advanced Filters State
+  const [filterStatus, setFilterStatus] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [amountMin, setAmountMin] = useState('');
+  const [amountMax, setAmountMax] = useState('');
+  const [utrQuery, setUtrQuery] = useState('');
+  const [mchOrderQuery, setMchOrderQuery] = useState('');
+  const [platOrderQuery, setPlatOrderQuery] = useState('');
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
+  // Filters Collapsed State
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const fetchDeposits = async () => {
     setLoading(true);
     try {
-      const path = `/merchant/deposits/?status=${filterStatus}`;
+      const path = `/merchant/deposits/?page=${currentPage}&status=${filterStatus}&date_from=${dateFrom}&date_to=${dateTo}&amount_min=${amountMin}&amount_max=${amountMax}&utr=${utrQuery}&platform_order_id=${platOrderQuery}&merchant_order_id=${mchOrderQuery}`;
       const data = await api.get(path);
-      let results = data.results || data;
       
-      // Local client search filter
-      if (searchQuery.trim()) {
-        results = results.filter(o => 
-          o.platform_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          o.merchant_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (o.utr && o.utr.includes(searchQuery))
-        );
-      }
-      setDeposits(results);
+      setDeposits(data.results || data);
+      setTotalCount(data.count || (data.results ? data.results.length : data.length));
+      setTotalPages(Math.ceil((data.count || 1) / 20));
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -1018,30 +1068,139 @@ function MerchantDeposits() {
 
   useEffect(() => {
     fetchDeposits();
-  }, [filterStatus, searchQuery]);
+  }, [currentPage, filterStatus]);
+
+  const handleApplyFilters = (e) => {
+    if (e) e.preventDefault();
+    setCurrentPage(1);
+    fetchDeposits();
+  };
+
+  const handleResetFilters = () => {
+    setDateFrom('');
+    setDateTo('');
+    setAmountMin('');
+    setAmountMax('');
+    setUtrQuery('');
+    setMchOrderQuery('');
+    setPlatOrderQuery('');
+    setFilterStatus('');
+    setCurrentPage(1);
+    // Since state updates are async, trigger fetch right after in next tick
+    setTimeout(() => {
+      fetchDeposits();
+    }, 0);
+  };
+
+  const renderPaginationNumbers = () => {
+    const pages = [];
+    for (let i = 1; i <= totalPages; i++) {
+      pages.push(
+        <button
+          key={i}
+          onClick={() => setCurrentPage(i)}
+          className={`w-8 h-8 rounded-lg text-xs font-semibold border transition ${
+            currentPage === i 
+              ? 'bg-orange-500 text-white border-orange-500 shadow-md shadow-orange-500/10' 
+              : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-650'
+          }`}
+        >
+          {i}
+        </button>
+      );
+    }
+    return pages;
+  };
 
   return (
     <div className="space-y-6 relative min-h-[500px]">
-      {/* Filters row */}
+      {/* Quick Status Filters Bar */}
       <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
-        <div className="flex space-x-2">
+        <div className="flex space-x-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">
           {['', 'SUCCESS', 'PENDING', 'FAILED', 'PARTIAL'].map((statusOption) => (
             <button key={statusOption}
-                    onClick={() => setFilterStatus(statusOption)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
-                      filterStatus === statusOption ? 'bg-orange-500 text-white border-orange-500' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
+                    onClick={() => { setFilterStatus(statusOption); setCurrentPage(1); }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition whitespace-nowrap ${
+                      filterStatus === statusOption ? 'bg-orange-500 text-white border-orange-500' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-650'
                     }`}>
-              {statusOption || 'ALL'}
+              {statusOption || 'ALL STATUS'}
             </button>
           ))}
         </div>
 
-        <div className="relative w-full md:w-80">
-          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><Search size={14} /></span>
-          <input type="text" placeholder="Search Order ID or UTR..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                 className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
-        </div>
+        <button 
+          onClick={() => setFiltersOpen(!filtersOpen)}
+          className="w-full md:w-auto px-4 py-2 flex items-center justify-center space-x-2 text-xs font-bold text-slate-600 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition"
+        >
+          <Sliders size={14} className="text-orange-500" />
+          <span>{filtersOpen ? 'Hide Search Filters' : 'Advanced Search Filters'}</span>
+        </button>
       </div>
+
+      {/* Advanced Razorpay-Style Filters Card */}
+      {filtersOpen && (
+        <form onSubmit={handleApplyFilters} className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm space-y-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Search Parameters</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Platform Order ID</label>
+              <input type="text" placeholder="e.g. WINPEY_D..." value={platOrderQuery} onChange={e => setPlatOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Merchant Order ID</label>
+              <input type="text" placeholder="e.g. Order#104..." value={mchOrderQuery} onChange={e => setMchOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Transaction UTR</label>
+              <input type="text" placeholder="e.g. 3044..." value={utrQuery} onChange={e => setUtrQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Status</label>
+              <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition">
+                <option value="">ALL STATUS</option>
+                <option value="SUCCESS">SUCCESS</option>
+                <option value="PENDING">PENDING</option>
+                <option value="FAILED">FAILED</option>
+                <option value="PARTIAL">PARTIAL</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Min Amount (INR)</label>
+              <input type="number" placeholder="Min" value={amountMin} onChange={e => setAmountMin(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Max Amount (INR)</label>
+              <input type="number" placeholder="Max" value={amountMax} onChange={e => setAmountMax(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Date</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">End Date</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+          </div>
+          <div className="flex justify-end space-x-2.5 pt-2">
+            <button type="button" onClick={handleResetFilters}
+                    className="px-4 py-2 text-xs font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition">
+              Reset Filters
+            </button>
+            <button type="submit"
+                    className="px-4 py-2 text-xs font-bold text-white bg-orange-500 hover:bg-orange-600 rounded-xl shadow-md shadow-orange-500/10 transition">
+              Apply Filters
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Main Table */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -1113,6 +1272,34 @@ function MerchantDeposits() {
           </table>
         </div>
       </div>
+
+      {/* Pagination Nav Bar */}
+      {!loading && totalPages > 1 && (
+        <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col sm:flex-row justify-between items-center space-y-3 sm:space-y-0 text-slate-500">
+          <span className="text-xs font-semibold">
+            Showing {((currentPage - 1) * 20) + 1} to {Math.min(currentPage * 20, totalCount)} of {totalCount} entries
+          </span>
+          <div className="flex space-x-1.5 items-center">
+            <button
+              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Previous
+            </button>
+            
+            {renderPaginationNumbers()}
+            
+            <button
+              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Sliding Detailed Metadata Side Drawer */}
       {selectedOrder && (
@@ -1213,24 +1400,34 @@ function MerchantDeposits() {
 function MerchantWithdrawals() {
   const [withdrawals, setWithdrawals] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Advanced Filters State
   const [filterStatus, setFilterStatus] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [amountMin, setAmountMin] = useState('');
+  const [amountMax, setAmountMax] = useState('');
+  const [utrQuery, setUtrQuery] = useState('');
+  const [mchOrderQuery, setMchOrderQuery] = useState('');
+  const [platOrderQuery, setPlatOrderQuery] = useState('');
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
+  // Filters Collapsed State
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const fetchWithdrawals = async () => {
     setLoading(true);
     try {
-      const path = `/merchant/withdrawals/?status=${filterStatus}`;
+      const path = `/merchant/withdrawals/?page=${currentPage}&status=${filterStatus}&date_from=${dateFrom}&date_to=${dateTo}&amount_min=${amountMin}&amount_max=${amountMax}&utr=${utrQuery}&platform_order_id=${platOrderQuery}&merchant_order_id=${mchOrderQuery}`;
       const data = await api.get(path);
-      let results = data.results || data;
       
-      if (searchQuery.trim()) {
-        results = results.filter(w => 
-          w.platform_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          w.merchant_order_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (w.utr && w.utr.includes(searchQuery))
-        );
-      }
-      setWithdrawals(results);
+      setWithdrawals(data.results || data);
+      setTotalCount(data.count || (data.results ? data.results.length : data.length));
+      setTotalPages(Math.ceil((data.count || 1) / 20));
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -1240,30 +1437,139 @@ function MerchantWithdrawals() {
 
   useEffect(() => {
     fetchWithdrawals();
-  }, [filterStatus, searchQuery]);
+  }, [currentPage, filterStatus]);
+
+  const handleApplyFilters = (e) => {
+    if (e) e.preventDefault();
+    setCurrentPage(1);
+    fetchWithdrawals();
+  };
+
+  const handleResetFilters = () => {
+    setDateFrom('');
+    setDateTo('');
+    setAmountMin('');
+    setAmountMax('');
+    setUtrQuery('');
+    setMchOrderQuery('');
+    setPlatOrderQuery('');
+    setFilterStatus('');
+    setCurrentPage(1);
+    // Since state updates are async, trigger fetch right after in next tick
+    setTimeout(() => {
+      fetchWithdrawals();
+    }, 0);
+  };
+
+  const renderPaginationNumbers = () => {
+    const pages = [];
+    for (let i = 1; i <= totalPages; i++) {
+      pages.push(
+        <button
+          key={i}
+          onClick={() => setCurrentPage(i)}
+          className={`w-8 h-8 rounded-lg text-xs font-semibold border transition ${
+            currentPage === i 
+              ? 'bg-orange-500 text-white border-orange-500 shadow-md shadow-orange-500/10' 
+              : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-650'
+          }`}
+        >
+          {i}
+        </button>
+      );
+    }
+    return pages;
+  };
 
   return (
     <div className="space-y-6">
-      {/* Filters */}
+      {/* Quick Status Filters Bar */}
       <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
-        <div className="flex space-x-2">
+        <div className="flex space-x-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">
           {['', 'SUCCESS', 'PROCESSING', 'FAILED', 'PENDING'].map((statusOption) => (
             <button key={statusOption}
-                    onClick={() => setFilterStatus(statusOption)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
-                      filterStatus === statusOption ? 'bg-orange-500 text-white border-orange-500' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
+                    onClick={() => { setFilterStatus(statusOption); setCurrentPage(1); }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition whitespace-nowrap ${
+                      filterStatus === statusOption ? 'bg-orange-500 text-white border-orange-500' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-650'
                     }`}>
-              {statusOption || 'ALL'}
+              {statusOption || 'ALL STATUS'}
             </button>
           ))}
         </div>
 
-        <div className="relative w-full md:w-80">
-          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><Search size={14} /></span>
-          <input type="text" placeholder="Search payout Order ID or UTR..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                 className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 pl-9 pr-4 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
-        </div>
+        <button 
+          onClick={() => setFiltersOpen(!filtersOpen)}
+          className="w-full md:w-auto px-4 py-2 flex items-center justify-center space-x-2 text-xs font-bold text-slate-600 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition"
+        >
+          <Sliders size={14} className="text-orange-500" />
+          <span>{filtersOpen ? 'Hide Search Filters' : 'Advanced Search Filters'}</span>
+        </button>
       </div>
+
+      {/* Advanced Razorpay-Style Filters Card */}
+      {filtersOpen && (
+        <form onSubmit={handleApplyFilters} className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm space-y-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Search Parameters</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Platform Payout ID</label>
+              <input type="text" placeholder="e.g. WINPEY_W..." value={platOrderQuery} onChange={e => setPlatOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Merchant Payout ID</label>
+              <input type="text" placeholder="e.g. Pay#401..." value={mchOrderQuery} onChange={e => setMchOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Transaction UTR</label>
+              <input type="text" placeholder="e.g. 5774..." value={utrQuery} onChange={e => setUtrQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Status</label>
+              <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition">
+                <option value="">ALL STATUS</option>
+                <option value="SUCCESS">SUCCESS</option>
+                <option value="PROCESSING">PROCESSING</option>
+                <option value="FAILED">FAILED</option>
+                <option value="PENDING">PENDING</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Min Amount (INR)</label>
+              <input type="number" placeholder="Min" value={amountMin} onChange={e => setAmountMin(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Max Amount (INR)</label>
+              <input type="number" placeholder="Max" value={amountMax} onChange={e => setAmountMax(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Date</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">End Date</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-orange-500 transition" />
+            </div>
+          </div>
+          <div className="flex justify-end space-x-2.5 pt-2">
+            <button type="button" onClick={handleResetFilters}
+                    className="px-4 py-2 text-xs font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition">
+              Reset Filters
+            </button>
+            <button type="submit"
+                    className="px-4 py-2 text-xs font-bold text-white bg-orange-500 hover:bg-orange-600 rounded-xl shadow-md shadow-orange-500/10 transition">
+              Apply Filters
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Table */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -1329,6 +1635,34 @@ function MerchantWithdrawals() {
           </table>
         </div>
       </div>
+
+      {/* Pagination Nav Bar */}
+      {!loading && totalPages > 1 && (
+        <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col sm:flex-row justify-between items-center space-y-3 sm:space-y-0 text-slate-500">
+          <span className="text-xs font-semibold">
+            Showing {((currentPage - 1) * 20) + 1} to {Math.min(currentPage * 20, totalCount)} of {totalCount} entries
+          </span>
+          <div className="flex space-x-1.5 items-center">
+            <button
+              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-650 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Previous
+            </button>
+            
+            {renderPaginationNumbers()}
+            
+            <button
+              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-650 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1874,12 +2208,18 @@ function MerchantSecuritySettings() {
 function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!localStorage.getItem('paynex_access_token') || !localStorage.getItem('paynex_is_admin')) {
       navigate('/admin/login');
     }
   }, [navigate]);
+
+  useEffect(() => {
+    // Auto close sidebar when route changes on mobile
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
 
   const handleLogout = () => {
     api.logout();
@@ -1895,64 +2235,99 @@ function AdminLayout() {
     { label: 'Platform settings', path: '/admin/settings', icon: <Settings size={18} /> },
   ];
 
-  return (
-    <div className="min-h-screen bg-slate-50 flex">
-      {/* Sidebar: Dark Indigo */}
-      <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
-        <div>
-          {/* Logo */}
-          <div className="p-6 border-b border-slate-800 flex items-center space-x-2">
+  const renderSidebarContent = () => (
+    <>
+      <div>
+        {/* Logo */}
+        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center space-x-2">
             <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center font-bold text-white text-lg">W</div>
             <span className="text-lg font-bold tracking-tight text-white font-mono">WIN<span className="text-orange-500">PEY</span></span>
           </div>
-
-          <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
-            <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">Admin Profile</p>
-            <p className="text-sm font-semibold text-white truncate mt-0.5">Platform Owner</p>
-            <p className="text-xs text-indigo-400 font-mono mt-0.5">Role: Superuser</p>
-          </div>
-
-          {/* Navigation Links */}
-          <nav className="p-4 space-y-1.5">
-            {adminNavItems.map((item, idx) => {
-              const active = location.pathname === item.path;
-              return (
-                <Link key={idx} to={item.path}
-                      className={`flex items-center space-x-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
-                  {item.icon}
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Logout */}
-        <div className="p-4 border-t border-slate-850">
-          <button onClick={handleLogout}
-                  className="flex items-center space-x-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-850 hover:text-red-400 transition">
-            <LogOut size={18} />
-            <span>Exit Console</span>
+          {/* Mobile close button */}
+          <button onClick={() => setMobileMenuOpen(false)} className="md:hidden text-slate-450 hover:text-white transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
         </div>
+
+        <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
+          <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">Admin Profile</p>
+          <p className="text-sm font-semibold text-white truncate mt-0.5">Platform Owner</p>
+          <p className="text-xs text-indigo-400 font-mono mt-0.5">Role: Superuser</p>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="p-4 space-y-1.5">
+          {adminNavItems.map((item, idx) => {
+            const active = location.pathname === item.path;
+            return (
+              <Link key={idx} to={item.path}
+                    className={`flex items-center space-x-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
+                {item.icon}
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Logout */}
+      <div className="p-4 border-t border-slate-850">
+        <button onClick={handleLogout}
+                className="flex items-center space-x-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-850 hover:text-red-400 transition">
+          <LogOut size={18} />
+          <span>Exit Console</span>
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex">
+      {/* Sidebar Desktop: Dark Indigo */}
+      <aside className="hidden md:flex w-64 bg-slate-900 text-slate-300 flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
+        {renderSidebarContent()}
       </aside>
 
+      {/* Sidebar Mobile Overlay/Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          {/* Backdrop */}
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity" onClick={() => setMobileMenuOpen(false)}></div>
+          {/* Panel */}
+          <aside className="relative flex w-64 bg-slate-900 text-slate-300 flex-col justify-between shadow-2xl z-50 animate-slide-in">
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
       {/* Main Content Area */}
-      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto">
+      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto w-full">
         {/* Header */}
-        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-8 py-4 flex-shrink-0">
-          <h2 className="text-lg font-bold text-slate-800">
-            {adminNavItems.find(item => item.path === location.pathname)?.label || 'Platform Admin'}
-          </h2>
+        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-4 md:px-8 py-4 flex-shrink-0">
+          <div className="flex items-center">
+            {/* Hamburger Trigger */}
+            <button onClick={() => setMobileMenuOpen(true)}
+                    className="md:hidden mr-3 p-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-650 hover:bg-slate-100 transition">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <h2 className="text-base md:text-lg font-bold text-slate-800 truncate">
+              {adminNavItems.find(item => item.path === location.pathname)?.label || 'Platform Admin'}
+            </h2>
+          </div>
           
-          <div className="flex items-center space-x-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">Super Admin</span>
-            <div className="w-9 h-9 bg-indigo-100 border border-indigo-200 rounded-full flex items-center justify-center text-indigo-600 font-bold text-sm">A</div>
+          <div className="flex items-center space-x-2 md:space-x-4">
+            <span className="hidden sm:inline-block text-[10px] md:text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">Super Admin</span>
+            <div className="w-8 h-8 md:w-9 md:h-9 bg-indigo-100 border border-indigo-200 rounded-full flex items-center justify-center text-indigo-600 font-bold text-sm">A</div>
           </div>
         </header>
 
         {/* Content */}
-        <div className="p-8 flex-grow">
+        <div className="p-4 md:p-8 flex-grow">
           <Routes>
             <Route path="dashboard" element={<AdminDashboard />} />
             <Route path="merchants" element={<AdminMerchants />} />
@@ -2627,82 +3002,300 @@ function AdminMerchants() {
 function AdminDeposits() {
   const [deps, setDeps] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [merchants, setMerchants] = useState([]);
+
+  // Advanced Filters State
+  const [filterMerchant, setFilterMerchant] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [amountMin, setAmountMin] = useState('');
+  const [amountMax, setAmountMax] = useState('');
+  const [utrQuery, setUtrQuery] = useState('');
+  const [mchOrderQuery, setMchOrderQuery] = useState('');
+  const [platOrderQuery, setPlatOrderQuery] = useState('');
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
+  // Filters Collapsed State
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const fetchMerchants = async () => {
+    try {
+      const data = await api.get('/admin-api/merchants/');
+      setMerchants(data.results || data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const fetchAll = async () => {
+    setLoading(true);
+    try {
+      const path = `/admin-api/transactions/deposits/?page=${currentPage}&merchant=${filterMerchant}&status=${filterStatus}&date_from=${dateFrom}&date_to=${dateTo}&amount_min=${amountMin}&amount_max=${amountMax}&utr=${utrQuery}&platform_order_id=${platOrderQuery}&merchant_order_id=${mchOrderQuery}`;
+      const data = await api.get(path);
+      setDeps(data.results || data);
+      setTotalCount(data.count || (data.results ? data.results.length : data.length));
+      setTotalPages(Math.ceil((data.count || 1) / 20));
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchAll = async () => {
-      try {
-        const data = await api.get('/admin-api/transactions/deposits/');
-        setDeps(data.results || data);
-      } catch (err) {
-        notify(err.message, 'error');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchAll();
+    fetchMerchants();
   }, []);
 
+  useEffect(() => {
+    fetchAll();
+  }, [currentPage, filterStatus, filterMerchant]);
+
+  const handleApplyFilters = (e) => {
+    if (e) e.preventDefault();
+    setCurrentPage(1);
+    fetchAll();
+  };
+
+  const handleResetFilters = () => {
+    setDateFrom('');
+    setDateTo('');
+    setAmountMin('');
+    setAmountMax('');
+    setUtrQuery('');
+    setMchOrderQuery('');
+    setPlatOrderQuery('');
+    setFilterStatus('');
+    setFilterMerchant('');
+    setCurrentPage(1);
+    setTimeout(() => {
+      fetchAll();
+    }, 0);
+  };
+
+  const renderPaginationNumbers = () => {
+    const pages = [];
+    for (let i = 1; i <= totalPages; i++) {
+      pages.push(
+        <button
+          key={i}
+          onClick={() => setCurrentPage(i)}
+          className={`w-8 h-8 rounded-lg text-xs font-semibold border transition ${
+            currentPage === i 
+              ? 'bg-indigo-650 text-white border-indigo-600 shadow-md shadow-indigo-600/10' 
+              : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-650'
+          }`}
+        >
+          {i}
+        </button>
+      );
+    }
+    return pages;
+  };
+
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm text-slate-500">
-          <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
-            <tr>
-              <th className="px-6 py-4 font-semibold">Merchant Client</th>
-              <th className="px-6 py-4 font-semibold">Platform Order ID</th>
-              <th className="px-6 py-4 font-semibold">Merchant Order ID</th>
-              <th className="px-6 py-4 font-semibold">Amount</th>
-              <th className="px-6 py-4 font-semibold">Received</th>
-              <th className="px-6 py-4 font-semibold">Fee</th>
-              <th className="px-6 py-4 font-semibold">Net Credit</th>
-              <th className="px-6 py-4 font-semibold">Status</th>
-              <th className="px-6 py-4 font-semibold">UTR</th>
-              <th className="px-6 py-4 font-semibold">Date & Time</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading ? (
+    <div className="space-y-6">
+      {/* Quick Status & Merchant Filters Bar */}
+      <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+        <div className="flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-3 w-full md:w-auto">
+          <div className="flex space-x-2 overflow-x-auto pb-1 sm:pb-0">
+            {['', 'SUCCESS', 'PENDING', 'FAILED'].map((statusOption) => (
+              <button key={statusOption}
+                      onClick={() => { setFilterStatus(statusOption); setCurrentPage(1); }}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition whitespace-nowrap ${
+                        filterStatus === statusOption ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-650'
+                      }`}>
+                {statusOption || 'ALL STATUS'}
+              </button>
+            ))}
+          </div>
+          
+          <select value={filterMerchant} onChange={e => { setFilterMerchant(e.target.value); setCurrentPage(1); }}
+                  className="bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition max-w-xs">
+            <option value="">ALL MERCHANTS</option>
+            {merchants.map((mch) => (
+              <option key={mch.id} value={mch.id}>{mch.name} ({mch.merchant_id})</option>
+            ))}
+          </select>
+        </div>
+
+        <button 
+          onClick={() => setFiltersOpen(!filtersOpen)}
+          className="w-full md:w-auto px-4 py-2 flex items-center justify-center space-x-2 text-xs font-bold text-slate-600 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition"
+        >
+          <Sliders size={14} className="text-indigo-600" />
+          <span>{filtersOpen ? 'Hide Search Filters' : 'Advanced Search Filters'}</span>
+        </button>
+      </div>
+
+      {/* Advanced Razorpay-Style Filters Card */}
+      {filtersOpen && (
+        <form onSubmit={handleApplyFilters} className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm space-y-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Search Parameters</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Merchant Client</label>
+              <select value={filterMerchant} onChange={e => setFilterMerchant(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition">
+                <option value="">ALL MERCHANTS</option>
+                {merchants.map((mch) => (
+                  <option key={mch.id} value={mch.id}>{mch.name} ({mch.merchant_id})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Platform Order ID</label>
+              <input type="text" placeholder="e.g. WINPEY_D..." value={platOrderQuery} onChange={e => setPlatOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Merchant Order ID</label>
+              <input type="text" placeholder="e.g. Order#104..." value={mchOrderQuery} onChange={e => setMchOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Transaction UTR</label>
+              <input type="text" placeholder="e.g. 3044..." value={utrQuery} onChange={e => setUtrQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Status</label>
+              <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition">
+                <option value="">ALL STATUS</option>
+                <option value="SUCCESS">SUCCESS</option>
+                <option value="PENDING">PENDING</option>
+                <option value="FAILED">FAILED</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Min Amount (INR)</label>
+              <input type="number" placeholder="Min" value={amountMin} onChange={e => setAmountMin(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Max Amount (INR)</label>
+              <input type="number" placeholder="Max" value={amountMax} onChange={e => setAmountMax(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Date</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">End Date</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+          </div>
+          <div className="flex justify-end space-x-2.5 pt-2">
+            <button type="button" onClick={handleResetFilters}
+                    className="px-4 py-2 text-xs font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition">
+              Reset Filters
+            </button>
+            <button type="submit"
+                    className="px-4 py-2 text-xs font-bold text-white bg-indigo-650 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/10 transition">
+              Apply Filters
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Main Table */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm text-slate-500">
+            <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
               <tr>
-                <td colSpan={10} className="text-center py-8">
-                  <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
-                </td>
+                <th className="px-6 py-4 font-semibold">Merchant Client</th>
+                <th className="px-6 py-4 font-semibold">Platform Order ID</th>
+                <th className="px-6 py-4 font-semibold">Merchant Order ID</th>
+                <th className="px-6 py-4 font-semibold">Amount</th>
+                <th className="px-6 py-4 font-semibold">Received</th>
+                <th className="px-6 py-4 font-semibold">Fee</th>
+                <th className="px-6 py-4 font-semibold">Net Credit</th>
+                <th className="px-6 py-4 font-semibold">Status</th>
+                <th className="px-6 py-4 font-semibold">UTR</th>
+                <th className="px-6 py-4 font-semibold">Date & Time</th>
               </tr>
-            ) : deps.length === 0 ? (
-              <tr>
-                <td colSpan={10} className="text-center py-8 text-slate-400">No deposits recorded.</td>
-              </tr>
-            ) : (
-              deps.map((item, idx) => (
-                <tr key={idx} className="hover:bg-slate-50/50">
-                  <td className="px-6 py-4 font-bold text-slate-800">{item.merchant_name} ({item.merchant_code})</td>
-                  <td className="px-6 py-4 font-semibold font-mono text-slate-700">{item.platform_order_id}</td>
-                  <td className="px-6 py-4 font-mono text-slate-500">{item.merchant_order_id}</td>
-                  <td className="px-6 py-4 text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4 text-slate-800 font-semibold">{parseFloat(item.actual_amount).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4 font-bold text-green-600">{parseFloat(item.net_amount || 0).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4">
-                    <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
-                      item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
-                      item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
-                      'text-red-700 bg-red-50 border-red-200'
-                    }`}>
-                      {item.status}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
-                  <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
-                    {new Date(item.created_at).toLocaleString('en-IN', {
-                      day: '2-digit', month: '2-digit', year: 'numeric',
-                      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
-                    })}
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={10} className="text-center py-8">
+                    <RefreshCw className="animate-spin text-indigo-600 inline" size={18} /> Loading...
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : deps.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="text-center py-8 text-slate-400">No deposits recorded.</td>
+                </tr>
+              ) : (
+                deps.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50">
+                    <td className="px-6 py-4 font-bold text-slate-800">{item.merchant_name} ({item.merchant_code})</td>
+                    <td className="px-6 py-4 font-semibold font-mono text-slate-700">{item.platform_order_id}</td>
+                    <td className="px-6 py-4 font-mono text-slate-500">{item.merchant_order_id}</td>
+                    <td className="px-6 py-4 text-slate-800">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 text-slate-800 font-semibold">{parseFloat(item.actual_amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-bold text-green-600">{parseFloat(item.net_amount || 0).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4">
+                      <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
+                        item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
+                        item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
+                        'text-red-700 bg-red-50 border-red-200'
+                      }`}>
+                        {item.status}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                    <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
+                      {new Date(item.created_at).toLocaleString('en-IN', {
+                        day: '2-digit', month: '2-digit', year: 'numeric',
+                        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+                      })}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* Pagination Nav Bar */}
+      {!loading && totalPages > 1 && (
+        <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col sm:flex-row justify-between items-center space-y-3 sm:space-y-0 text-slate-500">
+          <span className="text-xs font-semibold">
+            Showing {((currentPage - 1) * 20) + 1} to {Math.min(currentPage * 20, totalCount)} of {totalCount} entries
+          </span>
+          <div className="flex space-x-1.5 items-center">
+            <button
+              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-650 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Previous
+            </button>
+            
+            {renderPaginationNumbers()}
+            
+            <button
+              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-655 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2710,83 +3303,302 @@ function AdminDeposits() {
 function AdminWithdrawals() {
   const [wds, setWds] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [merchants, setMerchants] = useState([]);
+
+  // Advanced Filters State
+  const [filterMerchant, setFilterMerchant] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [amountMin, setAmountMin] = useState('');
+  const [amountMax, setAmountMax] = useState('');
+  const [utrQuery, setUtrQuery] = useState('');
+  const [mchOrderQuery, setMchOrderQuery] = useState('');
+  const [platOrderQuery, setPlatOrderQuery] = useState('');
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
+  // Filters Collapsed State
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const fetchMerchants = async () => {
+    try {
+      const data = await api.get('/admin-api/merchants/');
+      setMerchants(data.results || data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const fetchAll = async () => {
+    setLoading(true);
+    try {
+      const path = `/admin-api/transactions/withdrawals/?page=${currentPage}&merchant=${filterMerchant}&status=${filterStatus}&date_from=${dateFrom}&date_to=${dateTo}&amount_min=${amountMin}&amount_max=${amountMax}&utr=${utrQuery}&platform_order_id=${platOrderQuery}&merchant_order_id=${mchOrderQuery}`;
+      const data = await api.get(path);
+      setWds(data.results || data);
+      setTotalCount(data.count || (data.results ? data.results.length : data.length));
+      setTotalPages(Math.ceil((data.count || 1) / 20));
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchAll = async () => {
-      try {
-        const data = await api.get('/admin-api/transactions/withdrawals/');
-        setWds(data.results || data);
-      } catch (err) {
-        notify(err.message, 'error');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchAll();
+    fetchMerchants();
   }, []);
 
+  useEffect(() => {
+    fetchAll();
+  }, [currentPage, filterStatus, filterMerchant]);
+
+  const handleApplyFilters = (e) => {
+    if (e) e.preventDefault();
+    setCurrentPage(1);
+    fetchAll();
+  };
+
+  const handleResetFilters = () => {
+    setDateFrom('');
+    setDateTo('');
+    setAmountMin('');
+    setAmountMax('');
+    setUtrQuery('');
+    setMchOrderQuery('');
+    setPlatOrderQuery('');
+    setFilterStatus('');
+    setFilterMerchant('');
+    setCurrentPage(1);
+    setTimeout(() => {
+      fetchAll();
+    }, 0);
+  };
+
+  const renderPaginationNumbers = () => {
+    const pages = [];
+    for (let i = 1; i <= totalPages; i++) {
+      pages.push(
+        <button
+          key={i}
+          onClick={() => setCurrentPage(i)}
+          className={`w-8 h-8 rounded-lg text-xs font-semibold border transition ${
+            currentPage === i 
+              ? 'bg-indigo-650 text-white border-indigo-600 shadow-md shadow-indigo-600/10' 
+              : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-655'
+          }`}
+        >
+          {i}
+        </button>
+      );
+    }
+    return pages;
+  };
+
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm text-slate-500">
-          <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
-            <tr>
-              <th className="px-6 py-4 font-semibold">Merchant Client</th>
-              <th className="px-6 py-4 font-semibold">Platform Order ID</th>
-              <th className="px-6 py-4 font-semibold">Payee bank details</th>
-              <th className="px-6 py-4 font-semibold">Payout Disbursed</th>
-              <th className="px-6 py-4 font-semibold">Surcharge Fee</th>
-              <th className="px-6 py-4 font-semibold">Total Wallet Debit</th>
-              <th className="px-6 py-4 font-semibold">Status</th>
-              <th className="px-6 py-4 font-semibold">UTR</th>
-              <th className="px-6 py-4 font-semibold">Date & Time</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading ? (
+    <div className="space-y-6">
+      {/* Quick Status & Merchant Filters Bar */}
+      <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+        <div className="flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-3 w-full md:w-auto">
+          <div className="flex space-x-2 overflow-x-auto pb-1 sm:pb-0">
+            {['', 'SUCCESS', 'PROCESSING', 'FAILED', 'PENDING'].map((statusOption) => (
+              <button key={statusOption}
+                      onClick={() => { setFilterStatus(statusOption); setCurrentPage(1); }}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition whitespace-nowrap ${
+                        filterStatus === statusOption ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-655'
+                      }`}>
+                {statusOption || 'ALL STATUS'}
+              </button>
+            ))}
+          </div>
+          
+          <select value={filterMerchant} onChange={e => { setFilterMerchant(e.target.value); setCurrentPage(1); }}
+                  className="bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition max-w-xs">
+            <option value="">ALL MERCHANTS</option>
+            {merchants.map((mch) => (
+              <option key={mch.id} value={mch.id}>{mch.name} ({mch.merchant_id})</option>
+            ))}
+          </select>
+        </div>
+
+        <button 
+          onClick={() => setFiltersOpen(!filtersOpen)}
+          className="w-full md:w-auto px-4 py-2 flex items-center justify-center space-x-2 text-xs font-bold text-slate-650 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition"
+        >
+          <Sliders size={14} className="text-indigo-600" />
+          <span>{filtersOpen ? 'Hide Search Filters' : 'Advanced Search Filters'}</span>
+        </button>
+      </div>
+
+      {/* Advanced Razorpay-Style Filters Card */}
+      {filtersOpen && (
+        <form onSubmit={handleApplyFilters} className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm space-y-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Search Parameters</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Merchant Client</label>
+              <select value={filterMerchant} onChange={e => setFilterMerchant(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition">
+                <option value="">ALL MERCHANTS</option>
+                {merchants.map((mch) => (
+                  <option key={mch.id} value={mch.id}>{mch.name} ({mch.merchant_id})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Platform Payout ID</label>
+              <input type="text" placeholder="e.g. WINPEY_W..." value={platOrderQuery} onChange={e => setPlatOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Merchant Payout ID</label>
+              <input type="text" placeholder="e.g. Pay#401..." value={mchOrderQuery} onChange={e => setMchOrderQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Transaction UTR</label>
+              <input type="text" placeholder="e.g. 5774..." value={utrQuery} onChange={e => setUtrQuery(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Status</label>
+              <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition">
+                <option value="">ALL STATUS</option>
+                <option value="SUCCESS">SUCCESS</option>
+                <option value="PROCESSING">PROCESSING</option>
+                <option value="FAILED">FAILED</option>
+                <option value="PENDING">PENDING</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Min Amount (INR)</label>
+              <input type="number" placeholder="Min" value={amountMin} onChange={e => setAmountMin(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Max Amount (INR)</label>
+              <input type="number" placeholder="Max" value={amountMax} onChange={e => setAmountMax(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Date</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">End Date</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+            </div>
+          </div>
+          <div className="flex justify-end space-x-2.5 pt-2">
+            <button type="button" onClick={handleResetFilters}
+                    className="px-4 py-2 text-xs font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition">
+              Reset Filters
+            </button>
+            <button type="submit"
+                    className="px-4 py-2 text-xs font-bold text-white bg-indigo-650 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/10 transition">
+              Apply Filters
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Table */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm text-slate-500">
+            <thead className="text-xs text-slate-400 uppercase bg-slate-50 border-b border-slate-100">
               <tr>
-                <td colSpan={9} className="text-center py-8">
-                  <RefreshCw className="animate-spin text-indigo-600 inline" size={18} />
-                </td>
+                <th className="px-6 py-4 font-semibold">Merchant Client</th>
+                <th className="px-6 py-4 font-semibold">Platform Order ID</th>
+                <th className="px-6 py-4 font-semibold">Payee bank details</th>
+                <th className="px-6 py-4 font-semibold">Payout Disbursed</th>
+                <th className="px-6 py-4 font-semibold">Surcharge Fee</th>
+                <th className="px-6 py-4 font-semibold">Total Wallet Debit</th>
+                <th className="px-6 py-4 font-semibold">Status</th>
+                <th className="px-6 py-4 font-semibold">UTR</th>
+                <th className="px-6 py-4 font-semibold">Date & Time</th>
               </tr>
-            ) : wds.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
-              </tr>
-            ) : (
-              wds.map((item, idx) => (
-                <tr key={idx} className="hover:bg-slate-50/50">
-                  <td className="px-6 py-4 font-bold text-slate-800">{item.merchant_name} ({item.merchant_code})</td>
-                  <td className="px-6 py-4 font-semibold font-mono text-slate-700">{item.platform_order_id}</td>
-                  <td className="px-6 py-4 text-xs space-y-1 text-slate-700">
-                    <p className="font-semibold text-slate-800">{item.account_name}</p>
-                    <p className="font-mono text-[10px] text-slate-500">Acc: {item.account_number} | IFSC: {item.ifsc_code}</p>
-                  </td>
-                  <td className="px-6 py-4 text-slate-800 font-semibold">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4 font-bold text-slate-900">{parseFloat(parseFloat(item.amount) + parseFloat(item.fee_charged || 0)).toFixed(2)} {item.currency}</td>
-                  <td className="px-6 py-4">
-                    <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
-                      item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
-                      item.status === 'PROCESSING' || item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
-                      'text-red-700 bg-red-50 border-red-200'
-                    }`}>
-                      {item.status}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
-                  <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
-                    {new Date(item.created_at).toLocaleString('en-IN', {
-                      day: '2-digit', month: '2-digit', year: 'numeric',
-                      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
-                    })}
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={9} className="text-center py-8">
+                    <RefreshCw className="animate-spin text-indigo-600 inline mr-2" size={18} /> Loading...
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : wds.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
+                </tr>
+              ) : (
+                wds.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50">
+                    <td className="px-6 py-4 font-bold text-slate-800">{item.merchant_name} ({item.merchant_code})</td>
+                    <td className="px-6 py-4 font-semibold font-mono text-slate-700">{item.platform_order_id}</td>
+                    <td className="px-6 py-4 text-xs space-y-1 text-slate-700">
+                      <p className="font-semibold text-slate-800">{item.account_name}</p>
+                      <p className="font-mono text-[10px] text-slate-500">Acc: {item.account_number} | IFSC: {item.ifsc_code}</p>
+                    </td>
+                    <td className="px-6 py-4 text-slate-800 font-semibold">{parseFloat(item.amount).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-medium text-red-500">{parseFloat(item.fee_charged || 0).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4 font-bold text-slate-900">{parseFloat(parseFloat(item.amount) + parseFloat(item.fee_charged || 0)).toFixed(2)} {item.currency}</td>
+                    <td className="px-6 py-4">
+                      <span className={`inline-block px-2.5 py-1 text-xs font-semibold rounded-full border ${
+                        item.status === 'SUCCESS' ? 'text-green-700 bg-green-50 border-green-200' :
+                        item.status === 'PROCESSING' || item.status === 'PENDING' ? 'text-amber-700 bg-amber-50 border-amber-200' :
+                        'text-red-700 bg-red-50 border-red-200'
+                      }`}>
+                        {item.status}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 font-mono text-xs">{item.utr || '-'}</td>
+                    <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
+                      {new Date(item.created_at).toLocaleString('en-IN', {
+                        day: '2-digit', month: '2-digit', year: 'numeric',
+                        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+                      })}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* Pagination Nav Bar */}
+      {!loading && totalPages > 1 && (
+        <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col sm:flex-row justify-between items-center space-y-3 sm:space-y-0 text-slate-500">
+          <span className="text-xs font-semibold">
+            Showing {((currentPage - 1) * 20) + 1} to {Math.min(currentPage * 20, totalCount)} of {totalCount} entries
+          </span>
+          <div className="flex space-x-1.5 items-center">
+            <button
+              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-650 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Previous
+            </button>
+            
+            {renderPaginationNumbers()}
+            
+            <button
+              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 border-slate-200 text-slate-655 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

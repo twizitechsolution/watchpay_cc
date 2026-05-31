@@ -764,13 +764,31 @@ class MerchantDepositListView(generics.ListAPIView):
         status_param = self.request.query_params.get('status')
         date_from = self.request.query_params.get('date_from')
         date_to = self.request.query_params.get('date_to')
+        amount_min = self.request.query_params.get('amount_min')
+        amount_max = self.request.query_params.get('amount_max')
+        utr = self.request.query_params.get('utr')
+        platform_order_id = self.request.query_params.get('platform_order_id')
+        merchant_order_id = self.request.query_params.get('merchant_order_id')
         
         if status_param:
             queryset = queryset.filter(status=status_param)
         if date_from:
             queryset = queryset.filter(created_at__gte=date_from)
         if date_to:
-            queryset = queryset.filter(created_at__lte=date_to)
+            if len(date_to) == 10:
+                queryset = queryset.filter(created_at__lte=f"{date_to} 23:59:59")
+            else:
+                queryset = queryset.filter(created_at__lte=date_to)
+        if amount_min:
+            queryset = queryset.filter(amount__gte=amount_min)
+        if amount_max:
+            queryset = queryset.filter(amount__lte=amount_max)
+        if utr:
+            queryset = queryset.filter(utr__icontains=utr)
+        if platform_order_id:
+            queryset = queryset.filter(platform_order_id__icontains=platform_order_id)
+        if merchant_order_id:
+            queryset = queryset.filter(merchant_order_id__icontains=merchant_order_id)
             
         return queryset
 
@@ -784,8 +802,33 @@ class MerchantWithdrawalListView(generics.ListAPIView):
         queryset = WithdrawalOrder.objects.filter(merchant=merchant)
         
         status_param = self.request.query_params.get('status')
+        date_from = self.request.query_params.get('date_from')
+        date_to = self.request.query_params.get('date_to')
+        amount_min = self.request.query_params.get('amount_min')
+        amount_max = self.request.query_params.get('amount_max')
+        utr = self.request.query_params.get('utr')
+        platform_order_id = self.request.query_params.get('platform_order_id')
+        merchant_order_id = self.request.query_params.get('merchant_order_id')
+        
         if status_param:
             queryset = queryset.filter(status=status_param)
+        if date_from:
+            queryset = queryset.filter(created_at__gte=date_from)
+        if date_to:
+            if len(date_to) == 10:
+                queryset = queryset.filter(created_at__lte=f"{date_to} 23:59:59")
+            else:
+                queryset = queryset.filter(created_at__lte=date_to)
+        if amount_min:
+            queryset = queryset.filter(amount__gte=amount_min)
+        if amount_max:
+            queryset = queryset.filter(amount__lte=amount_max)
+        if utr:
+            queryset = queryset.filter(utr__icontains=utr)
+        if platform_order_id:
+            queryset = queryset.filter(platform_order_id__icontains=platform_order_id)
+        if merchant_order_id:
+            queryset = queryset.filter(merchant_order_id__icontains=merchant_order_id)
             
         return queryset
 
@@ -1193,6 +1236,11 @@ class AdminDepositsListView(generics.ListAPIView):
         status_param = self.request.query_params.get('status')
         date_from = self.request.query_params.get('date_from')
         date_to = self.request.query_params.get('date_to')
+        amount_min = self.request.query_params.get('amount_min')
+        amount_max = self.request.query_params.get('amount_max')
+        utr = self.request.query_params.get('utr')
+        platform_order_id = self.request.query_params.get('platform_order_id')
+        merchant_order_id = self.request.query_params.get('merchant_order_id')
         
         if merchant_id:
             queryset = queryset.filter(merchant__id=merchant_id)
@@ -1201,7 +1249,20 @@ class AdminDepositsListView(generics.ListAPIView):
         if date_from:
             queryset = queryset.filter(created_at__gte=date_from)
         if date_to:
-            queryset = queryset.filter(created_at__lte=date_to)
+            if len(date_to) == 10:
+                queryset = queryset.filter(created_at__lte=f"{date_to} 23:59:59")
+            else:
+                queryset = queryset.filter(created_at__lte=date_to)
+        if amount_min:
+            queryset = queryset.filter(amount__gte=amount_min)
+        if amount_max:
+            queryset = queryset.filter(amount__lte=amount_max)
+        if utr:
+            queryset = queryset.filter(utr__icontains=utr)
+        if platform_order_id:
+            queryset = queryset.filter(platform_order_id__icontains=platform_order_id)
+        if merchant_order_id:
+            queryset = queryset.filter(merchant_order_id__icontains=merchant_order_id)
             
         return queryset
 
@@ -1214,11 +1275,35 @@ class AdminWithdrawalsListView(generics.ListAPIView):
         queryset = WithdrawalOrder.objects.all()
         merchant_id = self.request.query_params.get('merchant')
         status_param = self.request.query_params.get('status')
+        date_from = self.request.query_params.get('date_from')
+        date_to = self.request.query_params.get('date_to')
+        amount_min = self.request.query_params.get('amount_min')
+        amount_max = self.request.query_params.get('amount_max')
+        utr = self.request.query_params.get('utr')
+        platform_order_id = self.request.query_params.get('platform_order_id')
+        merchant_order_id = self.request.query_params.get('merchant_order_id')
         
         if merchant_id:
             queryset = queryset.filter(merchant__id=merchant_id)
         if status_param:
             queryset = queryset.filter(status=status_param)
+        if date_from:
+            queryset = queryset.filter(created_at__gte=date_from)
+        if date_to:
+            if len(date_to) == 10:
+                queryset = queryset.filter(created_at__lte=f"{date_to} 23:59:59")
+            else:
+                queryset = queryset.filter(created_at__lte=date_to)
+        if amount_min:
+            queryset = queryset.filter(amount__gte=amount_min)
+        if amount_max:
+            queryset = queryset.filter(amount__lte=amount_max)
+        if utr:
+            queryset = queryset.filter(utr__icontains=utr)
+        if platform_order_id:
+            queryset = queryset.filter(platform_order_id__icontains=platform_order_id)
+        if merchant_order_id:
+            queryset = queryset.filter(merchant_order_id__icontains=merchant_order_id)
             
         return queryset
 
