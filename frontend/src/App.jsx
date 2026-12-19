@@ -2419,7 +2419,56 @@ X-Api-Secret: <您的 API Secret>
 
   const codes = lang === 'zh' ? codesZh : codesEn;
 
-  // Add English full integration spec tab
+  codesZh.spec = `============================================================
+WatchPay (watchpay.cc) 完整支付网关接入规范（可直接复制到新项目或 Antigravity）
+============================================================
+Base URL: ${origin}
+
+【1. 公共请求头 (所有接口必传)】
+Content-Type: application/json
+X-Api-Key: <您的 API Key>
+X-Api-Secret: <您的 API Secret>
+
+【2. SHA256 签名规则 (所有请求与回调通用)】
+1. 移除参数中的 sign 字段
+2. 过滤掉 null、空字符串 ''、'none'、'null'
+3. 剩余参数按 key 的 ASCII 升序排列
+4. 拼接为 k1=v1&k2=v2...&key=<API_SECRET>
+5. 计算 SHA256 哈希并转为小写 hex 字符串，写入 sign 字段
+
+【3. 接口列表】
+1) 创建代收订单 (Pay-in Create)
+   POST ${origin}/api/v1/pay/create
+   参数: merchant_order_id, amount, user_name, notify_url, redirect_url(可选), currency("INR"), ext(可选), sign
+   响应: { "order_id": "ORD_...", "gateway": "watchpay", "gateway_order_no": "...", "pay_url": "https://...", "amount": 200.0, "status": "PENDING" }
+   说明: 请将用户重定向至 pay_url 完成支付；禁止提前给用户加款，以异步回调为准。
+
+2) 查询代收订单 (Pay-in Query)
+   POST ${origin}/api/v1/pay/query
+   参数: merchant_order_id, sign
+
+3) 提交/绑定 UTR (Bind UTR)
+   POST ${origin}/api/v1/pay/bind-utr
+   参数: merchant_order_id, utr, sign
+
+4) 创建代付/提现订单 (Pay-out Create)
+   POST ${origin}/api/v1/payout/create
+   参数: merchant_order_id, amount, account_name, account_number, ifsc_code, notify_url, bank_code(可选), currency("INR"), ext(可选), sign
+   响应: { "order_id": "WD_...", "gateway": "watchpay", "gateway_order_no": "...", "status": "PROCESSING", "amount": 500.0 }
+
+5) 查询代付订单 (Pay-out Query)
+   POST ${origin}/api/v1/payout/query
+   参数: merchant_order_id, sign
+
+【4. 异步回调通知 (Webhook -> 您的 notify_url)】
+方式: POST application/json
+代收回调字段: merchant_order_id, platform_order_id, amount, actual_amount, currency, status("SUCCESS"/"FAILED"), utr, ext, timestamp, sign
+代付回调字段: merchant_order_id, platform_order_id, amount, currency, status("SUCCESS"/"FAILED"), utr, fail_reason, ext, timestamp, sign
+安全要求:
+- 必须使用您的 API_SECRET 重新计算并校验 sign（不一致返回 HTTP 400）
+- 必须使用数据库事务/唯一订单号防重复加款 (idempotency)
+- 处理成功后返回 HTTP 200 纯文本: success`;
+
   codesEn.spec = `============================================================
 WatchPay (watchpay.cc) Complete Payment Gateway Integration Spec
 (Ready to paste directly into another project or Antigravity)
