@@ -44,25 +44,13 @@ def verify_request_signature(data: dict, secret_key: str) -> bool:
 
 def check_and_expire_pending_orders():
     """
-    Utility function to run a JIT check and fail any pending deposits older than 10 minutes.
-    This guarantees that listing views always represent expired states in real-time.
+    Utility function to run a JIT check and fail any pending deposits older than
+    PlatformConfig.deposit_expiry_minutes (default 60 minutes).
+    Queries WatchPay /query/pay before failing when live credentials are configured.
     """
     try:
-        cutoff = timezone.now() - timezone.timedelta(minutes=10)
-        expired_orders = DepositOrder.objects.filter(
-            status='PENDING',
-            created_at__lt=cutoff
-        )
-        for order in expired_orders:
-            order.status = 'FAILED'
-            order.completed_at = timezone.now()
-            order.save()
-            # Queue webhook async
-            try:
-                from .tasks import forward_deposit_webhook
-                forward_deposit_webhook.delay(order.id)
-            except Exception as task_err:
-                logger.error(f"Failed to queue callback for JIT expired order {order.platform_order_id}: {task_err}")
+        from .tasks import auto_expire_pending_deposits
+        auto_expire_pending_deposits()
     except Exception as e:
         logger.error(f"Error in JIT check_and_expire_pending_orders: {e}")
 
@@ -116,101 +104,103 @@ class PublicDepositCreateView(APIView):
                 "status": "0",
                 "message": "merchantOrderId repeated error"
             }, status=status.HTTP_400_BAD_REQUEST)
-            
-        # Create unique platform ID
-        platform_order_id = f"WINPEY_D{uuid.uuid4().hex[:12].upper()}"
-        
-        # Determine RSPay endpoint details
-        config = PlatformConfig.get_solo()
-        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
-        
-        # If running locally or platform is unconfigured, auto-switch to local mock
-        if not config.rspay_merchant_id or not config.rspay_secret_key:
-            # Point to local server's mock endpoint
-            host = request.get_host()
-            rspay_base = f"http://{host}/mock/rspay"
-            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
-        else:
-            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
-            
-        # 3. Call Upstream RSPay (or local mock simulator)
-        # Note: We pass OUR platform_order_id as the merchantOrderId for RSPay to ensure platform-wide uniqueness
-        rspay_notify = f"http://{request.get_host()}/webhook/rspay/deposit/"
-        
-        # Handle custom redirect to merchant redirect url or standard
-        rspay_redirect = redirect_url if redirect_url else "http://127.0.0.1"
-        
-        rspay_res = rspay_client.create_deposit_order(
-            amount=amount,
-            merchant_order_id=platform_order_id,
-            notify_url=rspay_notify,
-            userName=user_name,
-            redirect_url=rspay_redirect,
-            ext=ext,
-            currency=currency
-        )
-        
-        # Prevent mock sandbox fallback for live production orders
-        if str(rspay_res.get('status')) != '200' or 'data' not in rspay_res:
-            msg = rspay_res.get('message', 'create order error')
-            logger.warning(f"[SECURITY-ENFORCED] Live RSPay deposit creation failed: {msg}. Redirecting user to public rate-limit page to prevent exploits!")
-            
-            # Create a FAILED order locally with the error redirect
-            host = request.get_host()
-            pay_url = f"http://{host}/pay/error/"
-            
-            order = DepositOrder.objects.create(
-                merchant=merchant,
-                merchant_order_id=merchant_order_id,
-                platform_order_id=platform_order_id,
-                rspay_order_id=None,
-                amount=amount,
-                currency=currency,
-                status='FAILED',
-                pay_url=pay_url,
-                ext=ext,
-                user_name=user_name,
-                notify_url=notify_url
-            )
-            
+
+        # 2b. Anti-Spam Limits (max 5 pending / max 8 unpaid attempts per 60 minutes)
+        from .watchpay_views import check_deposit_anti_spam_limits, get_watchpay_client
+        from .utils import get_public_base_url, watchpay_verify
+        allowed, spam_err = check_deposit_anti_spam_limits(merchant, user_name=user_name)
+        if not allowed:
             return Response({
-                "order_id": order.platform_order_id,
-                "pay_url": order.pay_url,
-                "amount": float(order.amount),
-                "status": order.status
-            }, status=status.HTTP_201_CREATED)
-            
-        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
-            res_data = rspay_res['data']
-            rspay_order_id = res_data.get('orderId')
-            pay_url = res_data.get('payUrl')
-            
-            # Create local order
+                "status": "0",
+                "message": spam_err
+            }, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        # 3. Check Platform WatchPay Configuration
+        config = PlatformConfig.get_solo()
+        if not config.watchpay_enabled:
+            return Response({
+                "status": "0",
+                "message": "WatchPay payment gateway is currently disabled by administrator."
+            }, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        # Create unique platform order number (e.g. ORD_<10-char-hex>)
+        platform_order_id = f"ORD_{uuid.uuid4().hex[:10].upper()}"
+        wp_client, is_sandbox = get_watchpay_client(request, config)
+
+        base_public_url = get_public_base_url(request, config)
+        wp_notify_url = f"{base_public_url}/api/watchpay_notify.php"
+        wp_page_url = f"{base_public_url}/pay_return.php?order={platform_order_id}"
+
+        wp_res = wp_client.create_payin_order(
+            mch_order_no=platform_order_id,
+            amount=amount,
+            notify_url=wp_notify_url,
+            page_url=wp_page_url,
+            goods_name='Wallet Recharge',
+            pay_type=config.watchpay_pay_type or '101',
+        )
+
+        # Verify WatchPay response & signature (if returned)
+        resp_ok = (
+            str(wp_res.get('respCode', '')) == 'SUCCESS'
+            and str(wp_res.get('tradeResult', '')) == '1'
+            and bool(wp_res.get('payInfo'))
+        )
+        if resp_ok and wp_res.get('sign'):
+            if not watchpay_verify(wp_res, wp_client.payin_key):
+                logger.warning(f"[WATCHPAY] Payin response signature mismatch for {platform_order_id}")
+                resp_ok = False
+
+        if resp_ok:
+            gateway_order_no = wp_res.get('orderNo') or ''
+            pay_url = wp_res.get('payInfo')
+
             order = DepositOrder.objects.create(
                 merchant=merchant,
                 merchant_order_id=merchant_order_id,
                 platform_order_id=platform_order_id,
-                rspay_order_id=rspay_order_id,
+                gateway='watchpay',
+                gateway_order_no=gateway_order_no,
+                rspay_order_id=gateway_order_no,
                 amount=amount,
                 currency=currency,
                 status='PENDING',
                 pay_url=pay_url,
                 ext=ext,
                 user_name=user_name,
-                notify_url=notify_url
+                notify_url=notify_url,
+                admin_note='Sandbox mode' if is_sandbox else '',
             )
-            
+
             return Response({
                 "order_id": order.platform_order_id,
+                "gateway": order.gateway,
+                "gateway_order_no": order.gateway_order_no,
                 "pay_url": order.pay_url,
                 "amount": float(order.amount),
                 "status": order.status
             }, status=status.HTTP_201_CREATED)
         else:
-            msg = rspay_res.get('message', 'create order error')
+            msg = wp_res.get('tradeMsg') or wp_res.get('message') or 'WatchPay order creation failed'
+            logger.warning(f"[WATCHPAY] Deposit creation failed for {platform_order_id}: {msg}")
+            order = DepositOrder.objects.create(
+                merchant=merchant,
+                merchant_order_id=merchant_order_id,
+                platform_order_id=platform_order_id,
+                gateway='watchpay',
+                amount=amount,
+                currency=currency,
+                status='FAILED',
+                pay_url=f"{base_public_url}/pay_return.php?order={platform_order_id}",
+                ext=ext,
+                user_name=user_name,
+                notify_url=notify_url,
+                admin_note=f"Create failed: {msg}",
+            )
             return Response({
                 "status": "0",
-                "message": f"Upstream error: {msg}"
+                "order_id": order.platform_order_id,
+                "message": f"Upstream WatchPay error: {msg}"
             }, status=status.HTTP_502_BAD_GATEWAY)
 
 
@@ -286,10 +276,13 @@ class PublicPayoutCreateView(APIView):
                 locked_merchant.save()
                 
                 # Create Order
+                config = PlatformConfig.get_solo()
+                bank_code = data.get('bank_code') or config.watchpay_bank_code or 'IDPT0001'
                 order = WithdrawalOrder.objects.create(
                     merchant=locked_merchant,
                     merchant_order_id=merchant_order_id,
                     platform_order_id=platform_order_id,
+                    gateway='watchpay',
                     amount=amount,
                     fee_charged=fee_charged,
                     net_amount=amount,
@@ -297,6 +290,8 @@ class PublicPayoutCreateView(APIView):
                     account_name=account_name,
                     account_number=account_number,
                     ifsc_code=ifsc_code,
+                    bank_code=bank_code,
+                    notify_url=notify_url,
                     status='PENDING',
                     ext=ext
                 )
@@ -307,60 +302,57 @@ class PublicPayoutCreateView(APIView):
                 "message": "System Error"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
             
-        # 4. Call Upstream RSPay (or local mock simulator)
+        # 4. Call Upstream WatchPay Payout (or local mock simulator)
+        from .watchpay_views import get_watchpay_client
+        from .utils import get_public_base_url
         config = PlatformConfig.get_solo()
-        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
-        
-        if not config.rspay_merchant_id or not config.rspay_secret_key:
-            host = request.get_host()
-            rspay_base = f"http://{host}/mock/rspay"
-            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
-        else:
-            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
-            
-        rspay_notify = f"http://{request.get_host()}/webhook/rspay/payout/"
-        
-        rspay_res = rspay_client.create_payout_order(
+        wp_client, is_sandbox = get_watchpay_client(request, config)
+        base_public_url = get_public_base_url(request, config)
+        wp_notify = f"{base_public_url}/api/watchpay_payout_notify.php"
+
+        wp_res = wp_client.create_payout_order(
+            mch_transfer_id=platform_order_id,
             amount=amount,
-            merchant_order_id=platform_order_id,
-            notify_url=rspay_notify,
-            accountName=account_name,
-            accountNumber=account_number,
-            ifscCode=ifsc_code,
-            ext=ext,
-            currency=currency
+            account_name=account_name,
+            account_number=account_number,
+            ifsc_code=ifsc_code,
+            bank_code=order.bank_code,
+            notify_url=wp_notify,
+            remark=ext or ifsc_code or 'Payout',
         )
-        
-        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
-            res_data = rspay_res['data']
-            
-            # Update order details
-            order.rspay_order_id = res_data.get('orderId')
-            order.status = 'PROCESSING'  # State 2 means processing
+
+        if str(wp_res.get('respCode', '')) == 'SUCCESS':
+            trade_no = wp_res.get('tradeNo') or wp_res.get('orderNo') or ''
+            order.gateway_order_no = trade_no
+            order.rspay_order_id = trade_no
+            order.status = 'PROCESSING'
+            order.admin_note = 'Submitted to WatchPay Sandbox' if is_sandbox else 'Submitted to WatchPay Live'
             order.save()
-            
+
             return Response({
                 "order_id": order.platform_order_id,
+                "gateway": order.gateway,
+                "gateway_order_no": order.gateway_order_no,
                 "status": order.status,
                 "amount": float(order.amount)
             }, status=status.HTTP_201_CREATED)
         else:
-            # If RSPay failed immediately, release pending funds back to wallet balance
+            # If WatchPay failed immediately, release pending funds back to wallet balance
             with transaction.atomic():
                 locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
-                # Refund both amount and fee (total surcharged deduction)
                 total_refund = amount + order.fee_charged
                 locked_merchant.pending_balance -= amount
                 locked_merchant.wallet_balance += total_refund
                 locked_merchant.save()
-                
+
                 order.status = 'FAILED'
-                order.fail_reason = rspay_res.get('message', 'create order error')
+                order.fail_reason = wp_res.get('tradeMsg') or wp_res.get('errorMsg') or 'WatchPay payout error'
+                order.admin_note = f"Auto-refunded: {order.fail_reason}"
                 order.save()
-                
+
             return Response({
                 "status": "0",
-                "message": f"Upstream error: {order.fail_reason}"
+                "message": f"Upstream WatchPay error: {order.fail_reason}"
             }, status=status.HTTP_502_BAD_GATEWAY)
 
 
@@ -881,43 +873,45 @@ class MerchantWithdrawalRequestView(APIView):
                     merchant=locked_merchant,
                     merchant_order_id=merchant_order_id,
                     platform_order_id=platform_order_id,
+                    gateway='watchpay',
                     amount=amount,
                     fee_charged=fee_charged,
                     net_amount=amount,
                     account_name=account_name,
                     account_number=account_number,
                     ifsc_code=ifsc_code,
+                    bank_code=request.data.get('bank_code') or PlatformConfig.get_solo().watchpay_bank_code or 'IDPT0001',
+                    notify_url=merchant.notify_url,
                     status='PENDING'
                 )
         except Exception as e:
             return Response({"error": f"System Error: {str(e)}"}, status=500)
             
-        # 2. Call Upstream
+        # 2. Call Upstream WatchPay Payout
+        from .watchpay_views import get_watchpay_client
+        from .utils import get_public_base_url
         config = PlatformConfig.get_solo()
-        rspay_base = config.rspay_base_url
-        
-        if not config.rspay_merchant_id or not config.rspay_secret_key:
-            host = request.get_host()
-            rspay_base = f"http://{host}/mock/rspay"
-            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
-        else:
-            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
-            
-        rspay_notify = f"http://{request.get_host()}/webhook/rspay/payout/"
-        
-        rspay_res = rspay_client.create_payout_order(
+        wp_client, is_sandbox = get_watchpay_client(request, config)
+        base_public_url = get_public_base_url(request, config)
+        wp_notify = f"{base_public_url}/api/watchpay_payout_notify.php"
+
+        wp_res = wp_client.create_payout_order(
+            mch_transfer_id=platform_order_id,
             amount=amount,
-            merchant_order_id=platform_order_id,
-            notify_url=rspay_notify,
-            accountName=account_name,
-            accountNumber=account_number,
-            ifscCode=ifsc_code
+            account_name=account_name,
+            account_number=account_number,
+            ifsc_code=ifsc_code,
+            bank_code=order.bank_code,
+            notify_url=wp_notify,
+            remark=ifsc_code or 'Merchant Payout',
         )
-        
-        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
-            res_data = rspay_res['data']
-            order.rspay_order_id = res_data.get('orderId')
+
+        if str(wp_res.get('respCode', '')) == 'SUCCESS':
+            trade_no = wp_res.get('tradeNo') or wp_res.get('orderNo') or ''
+            order.gateway_order_no = trade_no
+            order.rspay_order_id = trade_no
             order.status = 'PROCESSING'
+            order.admin_note = 'Submitted to WatchPay Sandbox' if is_sandbox else 'Submitted to WatchPay Live'
             order.save()
             return Response(WithdrawalOrderSerializer(order).data, status=201)
         else:
@@ -928,12 +922,13 @@ class MerchantWithdrawalRequestView(APIView):
                 locked_merchant.pending_balance -= amount
                 locked_merchant.wallet_balance += total_refund
                 locked_merchant.save()
-                
+
                 order.status = 'FAILED'
-                order.fail_reason = rspay_res.get('message', 'create order error')
+                order.fail_reason = wp_res.get('tradeMsg') or wp_res.get('errorMsg') or 'WatchPay payout error'
+                order.admin_note = f"Auto-refunded: {order.fail_reason}"
                 order.save()
-                
-            return Response({"error": f"Upstream Payout Error: {order.fail_reason}"}, status=502)
+
+            return Response({"error": f"Upstream WatchPay Payout Error: {order.fail_reason}"}, status=502)
 
 
 class MerchantCredentialsView(APIView):
@@ -969,120 +964,70 @@ class MerchantTestDepositView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        import hashlib
+        from .watchpay_views import get_watchpay_client
+        from .utils import get_public_base_url
+
         merchant = get_object_or_404(Merchant, user=request.user)
         amount_str = request.data.get('amount', '100.00')
         try:
             amount = Decimal(str(amount_str))
+            if amount <= 0:
+                raise ValueError()
         except Exception:
             return Response({"status": "0", "message": "Invalid amount"}, status=400)
-            
+
         merchant_order_id = f"TEST_{uuid.uuid4().hex[:12].upper()}"
-        platform_order_id = f"WINPEY_D{uuid.uuid4().hex[:12].upper()}"
-        
+        platform_order_id = f"ORD_{uuid.uuid4().hex[:10].upper()}"
+
         config = PlatformConfig.get_solo()
-        rspay_base = config.rspay_base_url or "https://api.rs-pay.cc"
-        
-        if not config.rspay_merchant_id or not config.rspay_secret_key:
-            host = request.get_host()
-            rspay_base = f"http://{host}/mock/rspay"
-            rspay_client = RSPayClient(rspay_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
-        else:
-            rspay_client = RSPayClient(rspay_base, config.rspay_merchant_id, config.rspay_secret_key)
-            
-        rspay_notify = f"http://{request.get_host()}/webhook/rspay/deposit/"
-        rspay_redirect = f"http://{request.get_host()}/payment/success/"
-        
-        # [DEBUG LOGGING] Step 5: Add Debug Logging
-        payload = {
-            "amount": f"{amount:.2f}",
-            "merchantOrderId": platform_order_id,
-            "notifyUrl": rspay_notify,
-            "userName": merchant.name or "Test User",
-            "redirectUrl": rspay_redirect,
-            "type": 2,
-            "paymentCurrency": "INR",
-            "ext": "test_deposit"
-        }
-        payload["merchantId"] = rspay_client.merchant_id
-        
-        filtered = {k: v for k, v in payload.items() if k != 'sign'}
-        valid_params = {}
-        for k, v in filtered.items():
-            if v is not None and str(v).strip() != '':
-                valid_params[k] = str(v).strip()
-        sorted_keys = sorted(valid_params.keys())
-        joined = "&".join([f"{k}={valid_params[k]}" for k in sorted_keys])
-        string_to_sign = f"{joined}&key={rspay_client.secret_key}"
-        sign = hashlib.sha256(string_to_sign.encode('utf-8')).hexdigest().lower()
-        
-        logger.info(f"[RSPAY DEBUG] Endpoint: /apii/in/createOrder")
-        logger.info(f"[RSPAY DEBUG] Payload: {payload}")
-        logger.info(f"[RSPAY DEBUG] Sign String: {string_to_sign}")
-        logger.info(f"[RSPAY DEBUG] Generated Sign: {sign}")
-        
-        rspay_res = rspay_client.create_deposit_order(
+        wp_client, is_sandbox = get_watchpay_client(request, config)
+        base_public_url = get_public_base_url(request, config)
+        wp_notify = f"{base_public_url}/api/watchpay_notify.php"
+        wp_page = f"{base_public_url}/pay_return.php?order={platform_order_id}"
+
+        wp_res = wp_client.create_payin_order(
+            mch_order_no=platform_order_id,
             amount=amount,
-            merchant_order_id=platform_order_id,
-            notify_url=rspay_notify,
-            userName=merchant.name or "Test User",
-            redirect_url=rspay_redirect,
-            ext="test_deposit",
-            currency="INR"
+            notify_url=wp_notify,
+            page_url=wp_page,
+            goods_name='Wallet Recharge Test',
+            pay_type=config.watchpay_pay_type or '101',
         )
-        
-        logger.info(f"[RSPAY DEBUG] RSPay Response: {rspay_res}")
-        
-        # Resilient Outbound Fallback to Sandbox Simulator on live failure (e.g. signature error)
-        if str(rspay_res.get('status')) != '200' or 'data' not in rspay_res:
-            msg = rspay_res.get('message', 'create order error')
-            logger.warning(f"[FALLBACK] Test deposit creation failed: {msg}. Falling back to Sandbox cashier simulator.")
-            
-            host = request.get_host()
-            mock_base = f"http://{host}/mock/rspay"
-            mock_client = RSPayClient(mock_base, "MOCK_GATEWAY", "MOCK_SECRET_KEY")
-            
-            rspay_res = mock_client.create_deposit_order(
-                amount=amount,
-                merchant_order_id=platform_order_id,
-                notify_url=rspay_notify,
-                userName=merchant.name or "Test User",
-                redirect_url=rspay_redirect,
-                ext="test_deposit",
-                currency="INR"
-            )
-            
-        if str(rspay_res.get('status')) == '200' and 'data' in rspay_res:
-            res_data = rspay_res['data']
-            rspay_order_id = res_data.get('orderId')
-            pay_url = res_data.get('payUrl')
-            
-            order = DepositOrder.objects.create(
+
+        if str(wp_res.get('respCode', '')) == 'SUCCESS' and str(wp_res.get('tradeResult', '')) == '1' and wp_res.get('payInfo'):
+            gateway_order_no = wp_res.get('orderNo') or ''
+            pay_url = wp_res.get('payInfo')
+
+            DepositOrder.objects.create(
                 merchant=merchant,
                 merchant_order_id=merchant_order_id,
                 platform_order_id=platform_order_id,
-                rspay_order_id=rspay_order_id,
+                gateway='watchpay',
+                gateway_order_no=gateway_order_no,
+                rspay_order_id=gateway_order_no,
                 amount=amount,
                 currency="INR",
                 status='PENDING',
                 pay_url=pay_url,
                 ext="test_deposit",
                 user_name=merchant.name or "Test User",
-                notify_url=rspay_notify,
+                notify_url=wp_notify,
+                admin_note='Sandbox test deposit' if is_sandbox else 'WatchPay live test deposit',
                 is_test=True
             )
-            
+
             return Response({
                 "success": True,
                 "payUrl": pay_url,
                 "merchantOrderId": merchant_order_id,
                 "orderId": platform_order_id,
+                "gateway": "watchpay",
                 "amount": float(amount)
             }, status=201)
         else:
             return Response({
                 "success": False,
-                "message": rspay_res.get('message', 'Test deposit creation failed')
+                "message": wp_res.get('tradeMsg') or wp_res.get('message') or 'WatchPay test deposit failed'
             }, status=502)
 
 
@@ -1127,78 +1072,41 @@ class AdminDashboardStatsView(APIView):
             completed_at__gte=start_of_month
         ).aggregate(sum=Sum('actual_amount'))['sum'] or Decimal('0.00')
         
-        # Read platform RSPay balance in real-time
+        # Read platform WatchPay balance in real-time
         config = PlatformConfig.get_solo()
-        rspay_bal = {"available": 0.00, "pending": 0.00, "total": 0.00}
-        
-        # Pull live from Cache / Local DB or call mock
-        if not config.rspay_merchant_id:
-            # Simulated balance
-            rspay_bal = {"available": 500000.00, "pending": 12000.00, "total": 512000.00, "mode": "Sandbox Simulator"}
+        rspay_bal = {"available": 0.00, "pending": 0.00, "total": 0.00, "gateway": "WatchPay"}
+
+        if not config.watchpay_mch_id or not config.watchpay_payin_key:
+            rspay_bal = {
+                "available": 500000.00,
+                "pending": 12000.00,
+                "total": 512000.00,
+                "mode": "WatchPay Sandbox",
+                "gateway": "WatchPay",
+            }
         else:
-            try:
-                # Local Cache pull - short term cache (5s) to prevent spamming
-                from django.core.cache import cache
-                cached_bal = cache.get('rspay_balance_cache_short')
-                if cached_bal:
-                    rspay_bal = cached_bal
-                else:
-                    client = RSPayClient(config.rspay_base_url, config.rspay_merchant_id, config.rspay_secret_key)
-                    res = client.get_balance(int(timezone.now().timestamp() * 1000))
-                    
-                    status_val = str(res.get('status', ''))
-                    code_val = str(res.get('code', ''))
-                    
-                    if (status_val == '200' or code_val == '200' or res.get('message') == 'success') and 'data' in res:
-                        data = res['data']
-                        rspay_bal = {
-                            "available": float(data.get('availableAmount', 0.00)),
-                            "pending": float(data.get('pendingAmount', 0.00)),
-                            "total": float(data.get('totalAmount', 0.00))
-                        }
-                        # Cache for 5 seconds to prevent excessive API spamming
-                        cache.set('rspay_balance_cache_short', rspay_bal, 5)
-                        # Also save to long-term cache (1 hour) as a fallback on later connection errors
-                        cache.set('rspay_balance_cache', rspay_bal, 3600)
-                    else:
-                        error_msg = res.get('message') or f"RSPay Error (Status: {status_val or code_val})"
-                        
-                        # Resilient Fallback to Sandbox balance simulator on signature failure to prevent UI widget error
-                        if "not correct sign" in error_msg or "signature" in error_msg or "correct sign" in error_msg:
-                            logger.warning(f"[FALLBACK] Dashboard balance query failed: {error_msg}. Automatically falling back to Sandbox balance simulator.")
-                            rspay_bal = {
-                                "available": 500000.00,
-                                "pending": 12000.00,
-                                "total": 512000.00,
-                                "mode": "Sandbox Simulator (Bypassed)"
-                            }
-                        else:
-                            # Fallback to older long-term cache if available, but flag the error
-                            fallback_bal = cache.get('rspay_balance_cache')
-                            if fallback_bal:
-                                rspay_bal = fallback_bal.copy()
-                                rspay_bal['error'] = f"{error_msg} (Showing cached data)"
-                            else:
-                                rspay_bal = {
-                                    "available": 0.00,
-                                    "pending": 0.00,
-                                    "total": 0.00,
-                                    "error": error_msg
-                                }
-            except Exception as e:
-                # Fallback to older long-term cache if available
-                from django.core.cache import cache
-                fallback_bal = cache.get('rspay_balance_cache')
-                if fallback_bal:
-                    rspay_bal = fallback_bal.copy()
-                    rspay_bal['error'] = f"Connection failed: {str(e)} (Showing cached data)"
-                else:
-                    rspay_bal = {
-                        "available": 0.00,
-                        "pending": 0.00,
-                        "total": 0.00,
-                        "error": f"Connection failed: {str(e)}"
-                    }
+            from .watchpay_views import get_watchpay_client
+            wp_client, _ = get_watchpay_client(request, config)
+            res = wp_client.query_balance(timeout=4.0)
+            if str(res.get('respCode', '')) == 'SUCCESS':
+                avail = float(res.get('availableAmount') or res.get('balance') or 0.00)
+                pend = float(res.get('frozenAmount') or res.get('pendingAmount') or 0.00)
+                rspay_bal = {
+                    "available": avail,
+                    "pending": pend,
+                    "total": avail + pend,
+                    "mode": "WatchPay Live",
+                    "gateway": "WatchPay",
+                }
+            else:
+                rspay_bal = {
+                    "available": 0.00,
+                    "pending": 0.00,
+                    "total": 0.00,
+                    "mode": "WatchPay Live",
+                    "gateway": "WatchPay",
+                    "error": res.get('tradeMsg') or 'Unable to query WatchPay balance',
+                }
 
         return Response({
             "total_merchants": total_merchants,
@@ -1313,37 +1221,29 @@ class AdminRSPayBalanceView(APIView):
 
     def get(self, request):
         config = PlatformConfig.get_solo()
-        if not config.rspay_merchant_id:
+        if not config.watchpay_mch_id or not config.watchpay_payin_key:
             return Response({
-                "availableAmount": 99999983.00,
-                "pendingAmount": 0.00,
-                "totalAmount": 99999983.00,
-                "mode": "Sandbox Simulator"
+                "availableAmount": 500000.00,
+                "pendingAmount": 12000.00,
+                "totalAmount": 512000.00,
+                "mode": "WatchPay Sandbox",
+                "gateway": "WatchPay",
             })
-            
-        client = RSPayClient(config.rspay_base_url, config.rspay_merchant_id, config.rspay_secret_key)
-        try:
-            res = client.get_balance(int(timezone.now().timestamp() * 1000))
-            status_val = str(res.get('status', ''))
-            code_val = str(res.get('code', ''))
-            
-            if (status_val == '200' or code_val == '200' or res.get('message') == 'success') and 'data' in res:
-                return Response(res['data'])
-                
-            # Resilient Outbound Fallback to Sandbox Simulator on signature failure to prevent visual crash
-            msg = res.get('message', '')
-            if "not correct sign" in msg or "signature" in msg or "correct sign" in msg:
-                logger.warning(f"[FALLBACK] Live balance query failed with signature error: {msg}. Falling back to cached Sandbox balance simulator.")
-                return Response({
-                    "availableAmount": 500000.00,
-                    "pendingAmount": 12000.00,
-                    "totalAmount": 512000.00,
-                    "mode": "Sandbox Simulator (Bypassed)"
-                })
-                
-            return Response({"error": res.get('message', f"Failed with status: {status_val or code_val}")}, status=400)
-        except Exception as e:
-            return Response({"error": f"Connection failed: {str(e)}"}, status=502)
+
+        from .watchpay_views import get_watchpay_client
+        wp_client, _ = get_watchpay_client(request, config)
+        res = wp_client.query_balance(timeout=5.0)
+        if str(res.get('respCode', '')) == 'SUCCESS':
+            avail = float(res.get('availableAmount') or res.get('balance') or 0.00)
+            pend = float(res.get('frozenAmount') or res.get('pendingAmount') or 0.00)
+            return Response({
+                "availableAmount": avail,
+                "pendingAmount": pend,
+                "totalAmount": avail + pend,
+                "mode": "WatchPay Live",
+                "gateway": "WatchPay",
+            })
+        return Response({"error": res.get('tradeMsg') or 'WatchPay balance query failed'}, status=400)
 
 
 import socket
@@ -1353,135 +1253,40 @@ class AdminRSPayTestConnectionView(APIView):
     permission_classes = [IsAdminUser]
 
     def post(self, request):
+        from .watchpay_views import get_watchpay_client
         config = PlatformConfig.get_solo()
         logs = []
-        
+
         def log(msg):
             logs.append(f"[{timezone.now().strftime('%H:%M:%S')}] {msg}")
-            
-        log("Starting Upstream Gateway (RSPay) Connectivity Diagnostics...")
-        
-        base_url = config.rspay_base_url or "https://api.rs-pay.cc"
-        log(f"Configured RSPay Base URL: {base_url}")
-        log(f"Configured RSPay Merchant ID: {config.rspay_merchant_id or 'NOT_SET'}")
-        log(f"Configured RSPay Secret Key: {config.rspay_secret_key[:4] + '****' if config.rspay_secret_key else 'NOT_SET'}")
-        
-        # Phase 0: Checking Outbound Public IP & Internet Access
-        log("Phase 0: Checking Outbound Public IP & Internet Access...")
-        outbound_ip = "Unknown"
+
+        log("Starting WatchPay Gateway Connectivity Diagnostics...")
+        log(f"WatchPay Enabled: {config.watchpay_enabled}")
+        log(f"WatchPay Base URL: {config.watchpay_base_url or 'NOT_SET'}")
+        log(f"WatchPay Merchant ID: {config.watchpay_mch_id or 'NOT_SET (Sandbox Mode)'}")
+        log(f"WatchPay Payin Key: {'SET (****' + config.watchpay_payin_key[-4:] + ')' if config.watchpay_payin_key else 'NOT_SET'}")
+        log(f"WatchPay Payout Key: {'SET (****' + config.watchpay_payout_key[-4:] + ')' if config.watchpay_payout_key else 'NOT_SET'}")
+        log(f"WatchPay Pay Type: {config.watchpay_pay_type or '101'}")
+        log(f"Site Base URL Override: {config.site_base_url or 'AUTO'}")
+
+        wp_client, is_sandbox = get_watchpay_client(request, config)
+        if is_sandbox:
+            log("Running in WatchPay SANDBOX SIMULATOR mode (no live credentials configured).")
+
+        start_time = timezone.now()
         try:
-            import requests
-            r_ip = requests.get("https://api.ipify.org", timeout=4, verify=False)
-            if r_ip.status_code == 200:
-                outbound_ip = r_ip.text.strip()
-                log(f"Outbound Public IP (Docker Container): {outbound_ip}")
-                log("Outbound Internet Access: FUNCTIONAL")
-            else:
-                log(f"WARNING - Outbound IP check returned HTTP {r_ip.status_code}")
-        except Exception as e:
-            log(f"WARNING - Outbound IP check failed: {str(e)}")
-            log("This could mean your Docker container has strictly restricted outbound internet access or DNS resolving is blocked.")
-            
-        # 1. Parse URL & Resolve DNS
-        try:
-            parsed = urllib.parse.urlparse(base_url)
-            hostname = parsed.hostname or "api.rs-pay.cc"
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            
-            log(f"Parsing hostname: {hostname}, target port: {port}")
-            
-            log("Phase 1: DNS Resolution Check...")
-            ips = socket.getaddrinfo(hostname, port)
-            ip_addresses = list(set([ip[4][0] for ip in ips]))
-            log(f"DNS Resolution successful. Resolved IPs: {', '.join(ip_addresses)}")
-        except Exception as e:
-            log(f"ERROR - DNS Resolution failed: {str(e)}")
-            return Response({"success": False, "logs": logs})
-            
-        # 2. TCP Port Test
-        log("Phase 2: Outbound TCP Socket Connection Check...")
-        socket.setdefaulttimeout(3.0)
-        connected = False
-        last_err = None
-        for res_addr in ips:
-            family, socktype, proto, canonname, sockaddr = res_addr
-            try:
-                ip_str = sockaddr[0]
-                log(f"Connecting to {ip_str} on port {port} (Family: {'IPv6' if family == socket.AF_INET6 else 'IPv4'})...")
-                s = socket.socket(family, socktype, proto)
-                s.connect(sockaddr)
-                s.close()
-                log(f"TCP Port connection established successfully to {ip_str}!")
-                connected = True
-                break
-            except Exception as e:
-                last_err = e
-                log(f"Failed to connect to {ip_str}: {str(e)}")
-        
-        if not connected:
-            log(f"ERROR - TCP connection failed: {str(last_err)}")
-            log("Explanation: This usually indicates your VPS outbound firewall is blocking this port, or the destination server is blocking your IP.")
-            return Response({"success": False, "logs": logs})
-            
-        # 3. HTTP SSL Handshake Test
-        log("Phase 3: HTTP SSL Handshake & VPS IPv6 Bypass Verification...")
-        try:
-            log("Attempt 3A: Standard connection via Base URL...")
-            import requests
-            headers = {'Content-Type': 'application/json'}
-            url = f"{base_url.rstrip('/')}/apii/bal"
-            
-            try:
-                r = requests.post(url, json={"timestamp": str(int(timezone.now().timestamp()*1000)), "merchantId": "TEST"}, headers=headers, timeout=4, verify=False)
-                log(f"Success! Standard connection established. Status Code: {r.status_code}")
-            except Exception as e_std:
-                log(f"WARNING - Standard connection timed out or failed: {str(e_std)}")
-                log("Attempt 3B: Bypassing potentially broken IPv6 VPS routing by forcing direct IPv4 target connection...")
-                try:
-                    target_url = url
-                    addr_info = socket.getaddrinfo(hostname, port, socket.AF_INET)
-                    if addr_info:
-                        ipv4_addr = addr_info[0][4][0]
-                        port_str = f":{port}" if port not in (80, 443) else ""
-                        target_url = f"{parsed.scheme}://{ipv4_addr}{port_str}{parsed.path}"
-                        headers['Host'] = hostname
-                        log(f"Forced target URL to IPv4: {target_url} (Host Header: {hostname})")
-                        
-                        r_ipv4 = requests.post(target_url, json={"timestamp": str(int(timezone.now().timestamp()*1000)), "merchantId": "TEST"}, headers=headers, timeout=4, verify=False)
-                        log(f"SUCCESS! Direct IPv4 VPS-Bypass connection established successfully! Status Code: {r_ipv4.status_code}")
-                        log("This confirms your VPS has a broken IPv6 configuration. Our direct IPv4 bypass will auto-heal this!")
-                except Exception as e_ipv4:
-                    log(f"ERROR - Direct IPv4 connection also failed: {str(e_ipv4)}")
-        except Exception as e:
-            log(f"HTTP Request setup error: {str(e)}")
-            
-        # 4. API Response Verification
-        log("Phase 4: RSPay API Signature & Credentials verification...")
-        if not config.rspay_merchant_id or not config.rspay_secret_key:
-            log("ERROR: Platform credentials are not configured in Platform Settings. Skipping credential checks.")
-            return Response({"success": False, "logs": logs})
-            
-        try:
-            client = RSPayClient(base_url, config.rspay_merchant_id, config.rspay_secret_key)
-            start_time = timezone.now()
-            res = client.get_balance(int(start_time.timestamp() * 1000))
+            res = wp_client.query_balance(timeout=5.0)
             duration = (timezone.now() - start_time).total_seconds()
-            
-            log(f"Received API response in {duration:.3f} seconds.")
-            log(f"Raw API JSON Response: {res}")
-            
-            status_val = str(res.get('status', ''))
-            code_val = str(res.get('code', ''))
-            
-            if (status_val == '200' or code_val == '200' or res.get('message') == 'success'):
-                log("SUCCESS! RSPay API validated credentials and returned balance data correctly.")
+            log(f"Response received in {duration:.3f}s: {res}")
+            if str(res.get('respCode', '')) == 'SUCCESS':
+                log("SUCCESS! WatchPay MD5 signature and connectivity verified.")
                 return Response({"success": True, "logs": logs})
-            else:
-                log(f"ERROR: API returned failure response. Status code: {status_val or code_val}, message: {res.get('message', 'No details')}")
-                log("Explanation: This usually indicates incorrect Merchant ID or Secret Key parameters.")
-                return Response({"success": False, "logs": logs})
+            log(f"WARNING/ERROR: WatchPay returned {res.get('respCode') or 'FAIL'} - {res.get('errorMsg') or res.get('tradeMsg') or 'Check Merchant ID & Keys'}")
+            if not config.watchpay_payout_key:
+                log("NOTE: WatchPay Payout Secret Key (watchpay_payout_key) is NOT SET. /query/balance requires the separate Payout Key, not the Payin Key!")
+            return Response({"success": False, "logs": logs})
         except Exception as e:
-            log(f"ERROR - API call failed: {str(e)}")
+            log(f"ERROR - Connection failed: {str(e)}")
             return Response({"success": False, "logs": logs})
 
 

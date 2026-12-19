@@ -33,8 +33,8 @@ def test_deposit():
         "merchantId": merchant_id,
         "amount": "200.00",
         "merchantOrderId": "DEP545717799617621279", # Let's try matching their ID pattern!
-        "notifyUrl": "http://winpey.com/webhook/rspay/deposit/",
-        "redirectUrl": "http://winpey.com/payment/success/",
+        "notifyUrl": "http://winpey.us.cc/webhook/rspay/deposit/",
+        "redirectUrl": "http://winpey.us.cc/payment/success/",
         "userName": "Sparsh",
         "type": 2,
         "paymentCurrency": "INR",

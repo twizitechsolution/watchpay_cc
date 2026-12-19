@@ -64,20 +64,56 @@ TEMPLATES = [
 WSGI_APPLICATION = 'paynex.wsgi.application'
 ASGI_APPLICATION = 'paynex.asgi.application'
 
+# Load .env file if present (for aaPanel & production deployments)
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR.parent / '.env')
+    load_dotenv(BASE_DIR / '.env')
+except ImportError:
+    pass
+
 # Database configuration
-db_url = os.environ.get('DATABASE_URL')
+# Supports mysql://user:pass@host:port/dbname (aaPanel recommended),
+# postgresql://user:pass@host:port/dbname, or local SQLite fallback.
+db_url = os.environ.get('DATABASE_URL', '').strip()
 if db_url:
     url = urlparse.urlparse(db_url)
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': url.path[1:],
-            'USER': url.username,
-            'PASSWORD': url.password,
-            'HOST': url.hostname,
-            'PORT': url.port or 5432,
+    scheme = (url.scheme or '').lower()
+    if scheme.startswith('mysql'):
+        DATABASES = {
+            'default': {
+                'ENGINE': 'django.db.backends.mysql',
+                'NAME': url.path.lstrip('/'),
+                'USER': urlparse.unquote(url.username or ''),
+                'PASSWORD': urlparse.unquote(url.password or ''),
+                'HOST': url.hostname or '127.0.0.1',
+                'PORT': url.port or 3306,
+                'CONN_MAX_AGE': 60,
+                'OPTIONS': {
+                    'charset': 'utf8mb4',
+                    'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
+                },
+            }
         }
-    }
+    elif scheme.startswith('postgres'):
+        DATABASES = {
+            'default': {
+                'ENGINE': 'django.db.backends.postgresql',
+                'NAME': url.path.lstrip('/'),
+                'USER': urlparse.unquote(url.username or ''),
+                'PASSWORD': urlparse.unquote(url.password or ''),
+                'HOST': url.hostname or '127.0.0.1',
+                'PORT': url.port or 5432,
+                'CONN_MAX_AGE': 60,
+            }
+        }
+    else:
+        DATABASES = {
+            'default': {
+                'ENGINE': 'django.db.backends.sqlite3',
+                'NAME': BASE_DIR / 'db.sqlite3',
+            }
+        }
 else:
     DATABASES = {
         'default': {

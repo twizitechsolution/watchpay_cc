@@ -67,6 +67,9 @@ class TwoFactorJWTAuthentication(JWTAuthentication):
             '/merchant/auth/2fa/setup/init',
             '/merchant/auth/2fa/setup/verify',
             '/merchant/auth/2fa/verify',
+            '/api/watchpay_notify.php',
+            '/api/watchpay_payout_notify.php',
+            '/pay_return.php',
         ] or path.startswith('/api/v1/') or path.startswith('/webhook/') or path.startswith('/mock/'):
             return (user, token)
             

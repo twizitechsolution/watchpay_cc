@@ -1,5 +1,6 @@
 // API client helper for communicating with the Django backend
-const BASE_URL = import.meta.env.VITE_API_URL || 'https://winpey.com';
+// Uses VITE_API_URL in local dev (.env.local), or same-origin relative URLs on aaPanel production.
+const BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 
 class ApiClient {
   constructor() {

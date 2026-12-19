@@ -5,16 +5,37 @@ from django.contrib.auth.models import User
 
 class PlatformConfig(models.Model):
     """
-    Singleton model to hold RSPay Credentials and other platform-wide settings.
+    Singleton model to hold WatchPay Credentials and other platform-wide settings.
+    Zero hardcoded merchant credentials — everything is configurable via Admin Panel.
     """
+    # Legacy RSPay columns (kept for migration compatibility, no longer used)
     rspay_merchant_id = models.CharField(max_length=64, blank=True, null=True)
     rspay_secret_key = models.CharField(max_length=128, blank=True, null=True)
     rspay_base_url = models.CharField(max_length=256, default="https://api.rs-pay.cc")
-    platform_name = models.CharField(max_length=100, default="Winpey")
-    support_email = models.CharField(max_length=100, default="support@winpey.com")
+
+    # WatchPay (Wataiglobal) Configuration
+    watchpay_enabled = models.BooleanField(default=True)
+    watchpay_base_url = models.CharField(max_length=256, default="https://api.wataiglobal.com")
+    watchpay_mch_id = models.CharField(max_length=64, blank=True, null=True)
+    watchpay_payin_key = models.CharField(max_length=128, blank=True, null=True)
+    watchpay_payout_key = models.CharField(max_length=128, blank=True, null=True)
+    watchpay_pay_type = models.CharField(max_length=16, default="101")
+    watchpay_bank_code = models.CharField(max_length=32, default="IDPT0001", blank=True)
+    site_base_url = models.CharField(max_length=256, blank=True, null=True, help_text="Optional HTTPS base URL override for notify_url & page_url")
+    deposit_expiry_minutes = models.IntegerField(default=60)
+
+    platform_name = models.CharField(max_length=100, default="WatchPay")
+    support_email = models.CharField(max_length=100, default="support@watchpay.com")
 
     def __str__(self):
         return f"{self.platform_name} Platform Config"
+
+    def save(self, *args, **kwargs):
+        if self.watchpay_base_url:
+            self.watchpay_base_url = self.watchpay_base_url.strip().rstrip('/')
+        if self.site_base_url:
+            self.site_base_url = self.site_base_url.strip().rstrip('/')
+        super().save(*args, **kwargs)
 
     @classmethod
     def get_solo(cls):
@@ -57,7 +78,7 @@ class Merchant(models.Model):
         if not self.merchant_id:
             # Auto-generate unique merchant ID
             count = Merchant.objects.count()
-            self.merchant_id = f"WINPEY_M{count + 1:03d}"
+            self.merchant_id = f"WATCHPAY_M{count + 1:03d}"
             
         if not self.api_secret:
             # Auto-generate random 32-character hex API secret
@@ -81,6 +102,8 @@ class DepositOrder(models.Model):
     merchant = models.ForeignKey(Merchant, on_delete=models.CASCADE, related_name='deposits')
     merchant_order_id = models.CharField(max_length=64, db_index=True)
     platform_order_id = models.CharField(max_length=64, unique=True, db_index=True)
+    gateway = models.CharField(max_length=32, default='watchpay')
+    gateway_order_no = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     rspay_order_id = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     
     amount = models.DecimalField(max_digits=18, decimal_places=2)
@@ -95,6 +118,7 @@ class DepositOrder(models.Model):
     ext = models.CharField(max_length=256, blank=True, null=True)
     user_name = models.CharField(max_length=128)
     notify_url = models.URLField(max_length=256)
+    admin_note = models.TextField(blank=True, null=True)
     is_test = models.BooleanField(default=False)
     
     rspay_callback_raw = models.JSONField(blank=True, null=True)
@@ -125,6 +149,8 @@ class WithdrawalOrder(models.Model):
     merchant = models.ForeignKey(Merchant, on_delete=models.CASCADE, related_name='withdrawals')
     merchant_order_id = models.CharField(max_length=64, db_index=True)
     platform_order_id = models.CharField(max_length=64, unique=True, db_index=True)
+    gateway = models.CharField(max_length=32, default='watchpay')
+    gateway_order_no = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     rspay_order_id = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     
     amount = models.DecimalField(max_digits=18, decimal_places=2)
@@ -135,9 +161,12 @@ class WithdrawalOrder(models.Model):
     account_name = models.CharField(max_length=128)
     account_number = models.CharField(max_length=64)
     ifsc_code = models.CharField(max_length=64)
+    bank_code = models.CharField(max_length=32, blank=True, null=True)
+    notify_url = models.URLField(max_length=500, blank=True, null=True)
     
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default='PENDING', db_index=True)
     fail_reason = models.TextField(blank=True, null=True)
+    admin_note = models.TextField(blank=True, null=True)
     utr = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     ext = models.CharField(max_length=256, blank=True, null=True)
     

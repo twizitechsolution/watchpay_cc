@@ -6,7 +6,7 @@ from django.core.cache import cache
 from celery import shared_task
 
 from .models import DepositOrder, WithdrawalOrder, Merchant, PlatformConfig, WebhookLog
-from .utils import generate_signature, RSPayClient
+from .utils import generate_signature, WatchPayClient
 
 logger = logging.getLogger(__name__)
 
@@ -134,9 +134,8 @@ def forward_payout_webhook(self, withdrawal_order_id):
         
     merchant = order.merchant
     
-    # Payout notify url can come from the order or default to merchant configuration
-    notify_url = merchant.notify_url # Wait, the public payout API supports a custom notifyUrl or falls back
-    # Let's see if we have notify_url in order model? No, but we can store it or fall back to merchant's notify_url
+    # Payout notify url comes from the order or falls back to merchant configuration
+    notify_url = order.notify_url or merchant.notify_url
     if not notify_url:
         logger.warning(f"No notify_url configured for withdrawal order {order.platform_order_id}")
         return
@@ -196,7 +195,7 @@ def forward_payout_webhook_sync(withdrawal_order_id):
     try:
         order = WithdrawalOrder.objects.get(id=withdrawal_order_id)
         merchant = order.merchant
-        notify_url = merchant.notify_url
+        notify_url = order.notify_url or merchant.notify_url
         if not notify_url:
             return
             
@@ -220,75 +219,118 @@ def forward_payout_webhook_sync(withdrawal_order_id):
 
 
 # =====================================================================
-# SCHEDULED TASK: Upstream RSPay Balance Synchronizer
+# SCHEDULED TASK: Upstream WatchPay Balance Synchronizer
 # =====================================================================
 
 @shared_task
 def sync_rspay_balance():
     """
     Runs periodically every 5 minutes to query available/pending amounts
-    from the upstream RSPay gateway and caches it.
+    from the upstream WatchPay gateway and caches it.
+    (Task name kept for backwards compatibility with Celery Beat schedule.)
     """
     config = PlatformConfig.get_solo()
-    if not config.rspay_merchant_id or not config.rspay_secret_key:
-        logger.info("Upstream sync bypassed: PlatformConfig credentials not set.")
+    if not config.watchpay_mch_id or not (config.watchpay_payout_key or config.watchpay_payin_key):
+        logger.info("Upstream WatchPay sync bypassed: PlatformConfig credentials not set.")
         return
-        
-    client = RSPayClient(
-        base_url=config.rspay_base_url,
-        merchant_id=config.rspay_merchant_id,
-        secret_key=config.rspay_secret_key
+
+    client = WatchPayClient(
+        base_url=config.watchpay_base_url,
+        mch_id=config.watchpay_mch_id,
+        payin_key=config.watchpay_payin_key,
+        payout_key=config.watchpay_payout_key,
+        pay_type=config.watchpay_pay_type,
+        default_bank_code=config.watchpay_bank_code,
     )
-    
-    timestamp = int(timezone.now().timestamp() * 1000)
+
     try:
-        res = client.get_balance(timestamp)
-        if res.get('status') == '200' and 'data' in res:
-            bal_data = res['data']
+        res = client.query_balance(timeout=5.0)
+        if str(res.get('respCode', '')) == 'SUCCESS':
+            available = float(res.get('availableAmount') or res.get('balance') or 0.00)
+            pending = float(res.get('frozenAmount') or res.get('pendingAmount') or 0.00)
             balance_cache = {
-                "available": float(bal_data.get('availableAmount', 0.00)),
-                "pending": float(bal_data.get('pendingAmount', 0.00)),
-                "total": float(bal_data.get('totalAmount', 0.00))
+                "available": available,
+                "pending": pending,
+                "total": available + pending,
+                "mode": "WatchPay Live"
             }
-            # Cache it in redis cache for admin panel dashboard
-            cache.set('rspay_balance_cache', balance_cache, 600) # cache for 10 minutes
-            logger.info(f"Successfully synced and cached RSPay balance: {balance_cache}")
+            cache.set('watchpay_balance_cache', balance_cache, 600)
+            cache.set('rspay_balance_cache', balance_cache, 600)
+            logger.info(f"Successfully synced WatchPay balance: {balance_cache}")
             return "SUCCESS"
         else:
-            logger.error(f"RSPay balance sync rejected: {res.get('message')}")
+            logger.warning(f"WatchPay balance sync rejected: {res}")
             return "REJECTED"
     except Exception as ex:
-        logger.error(f"RSPay balance sync failed to connect: {ex}")
+        logger.error(f"WatchPay balance sync failed to connect: {ex}")
         return "FAILED"
 
 
 @shared_task
 def auto_expire_pending_deposits():
     """
-    Periodic Celery task running every minute to automatically fail any pending deposits 
-    that have been in PENDING state for more than 10 minutes (600 seconds) 
-    and notify the merchant's application via webhook callback.
+    Periodic task to check pending deposits older than deposit_expiry_minutes (default 60 min).
+    Queries WatchPay /query/pay (in small batches, 2.5s timeout):
+    - If WatchPay confirms paid (tradeResult == '1'), atomically approves & credits wallet.
+    - Otherwise marks status='FAILED' with admin_note='Expired after 1 hour (unpaid)'.
     """
-    cutoff = timezone.now() - timezone.timedelta(minutes=10)
-    expired_orders = DepositOrder.objects.filter(
-        status='PENDING',
-        created_at__lt=cutoff
+    from .watchpay_views import approve_watchpay_deposit_atomic
+    config = PlatformConfig.get_solo()
+    expiry_minutes = max(int(config.deposit_expiry_minutes or 60), 1)
+    cutoff = timezone.now() - timezone.timedelta(minutes=expiry_minutes)
+    expired_orders = list(
+        DepositOrder.objects.filter(
+            status='PENDING',
+            created_at__lt=cutoff
+        ).order_by('created_at')[:20]
     )
-    
-    expired_count = expired_orders.count()
-    if expired_count > 0:
-        logger.info(f"Auto-expiring {expired_count} pending deposits older than 10 minutes...")
-        for order in expired_orders:
-            try:
-                order.status = 'FAILED'
-                order.completed_at = timezone.now()
-                order.save()
-                
-                # Notify the merchant's game/app immediately
-                forward_deposit_webhook.delay(order.id)
-                logger.info(f"Automatically failed and queued callback for expired deposit order {order.platform_order_id}")
-            except Exception as e:
-                logger.error(f"Error during auto-expiration of order {order.platform_order_id}: {e}")
-                
-        return f"EXPIRED_{expired_count}"
-    return "NO_EXPIRED_ORDERS"
+
+    if not expired_orders:
+        return "NO_EXPIRED_ORDERS"
+
+    use_live = bool(config.watchpay_enabled and config.watchpay_mch_id and config.watchpay_payin_key)
+    client = None
+    if use_live:
+        client = WatchPayClient(
+            base_url=config.watchpay_base_url,
+            mch_id=config.watchpay_mch_id,
+            payin_key=config.watchpay_payin_key,
+            payout_key=config.watchpay_payout_key,
+            pay_type=config.watchpay_pay_type,
+        )
+
+    approved_count = 0
+    expired_count = 0
+    for order in expired_orders:
+        try:
+            if client and order.gateway == 'watchpay':
+                res = client.query_payin_order(order.platform_order_id, timeout=2.5)
+                if str(res.get('respCode', '')) == 'SUCCESS' and str(res.get('tradeResult', '')) == '1':
+                    credited = approve_watchpay_deposit_atomic(
+                        platform_order_id=order.platform_order_id,
+                        utr=res.get('utr') or res.get('orderNo') or '',
+                        gateway_order_no=res.get('orderNo') or order.gateway_order_no or '',
+                        actual_amount=res.get('amount') or res.get('trade_amount') or order.amount,
+                        raw_payload=res,
+                        admin_note='Auto-approved via WatchPay expiry check'
+                    )
+                    if credited:
+                        approved_count += 1
+                    continue
+
+            updated = DepositOrder.objects.filter(id=order.id, status='PENDING').update(
+                status='FAILED',
+                completed_at=timezone.now(),
+                admin_note=f'Expired after {expiry_minutes} minutes (unpaid)'
+            )
+            if updated == 1:
+                expired_count += 1
+                try:
+                    forward_deposit_webhook.delay(order.id)
+                except Exception:
+                    forward_deposit_webhook_sync(order.id)
+                logger.info(f"Expired unpaid deposit order {order.platform_order_id}")
+        except Exception as e:
+            logger.error(f"Error during auto-expiration of order {order.platform_order_id}: {e}")
+
+    return f"APPROVED_{approved_count}_EXPIRED_{expired_count}"

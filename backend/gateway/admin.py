@@ -4,7 +4,7 @@ from .models import PlatformConfig, Merchant, DepositOrder, WithdrawalOrder, Web
 
 @admin.register(PlatformConfig)
 class PlatformConfigAdmin(admin.ModelAdmin):
-    list_display = ('platform_name', 'rspay_merchant_id', 'rspay_base_url', 'support_email')
+    list_display = ('platform_name', 'watchpay_enabled', 'watchpay_mch_id', 'watchpay_base_url', 'watchpay_pay_type', 'deposit_expiry_minutes')
     
     def has_add_permission(self, request):
         # Prevent creating multiple config objects
@@ -21,18 +21,18 @@ class MerchantAdmin(admin.ModelAdmin):
 
 @admin.register(DepositOrder)
 class DepositOrderAdmin(admin.ModelAdmin):
-    list_display = ('platform_order_id', 'merchant', 'merchant_order_id', 'amount', 'actual_amount', 'status', 'utr', 'created_at')
-    list_filter = ('status', 'created_at')
-    search_fields = ('platform_order_id', 'merchant_order_id', 'utr', 'merchant__name')
-    readonly_fields = ('platform_order_id',)
+    list_display = ('platform_order_id', 'merchant', 'merchant_order_id', 'gateway', 'amount', 'actual_amount', 'status', 'utr', 'created_at')
+    list_filter = ('status', 'gateway', 'created_at')
+    search_fields = ('platform_order_id', 'merchant_order_id', 'gateway_order_no', 'utr', 'merchant__name')
+    readonly_fields = ('platform_order_id', 'status', 'actual_amount', 'fee_charged', 'net_amount', 'gateway_order_no', 'admin_note', 'rspay_callback_raw', 'completed_at')
 
 
 @admin.register(WithdrawalOrder)
 class WithdrawalOrderAdmin(admin.ModelAdmin):
-    list_display = ('platform_order_id', 'merchant', 'merchant_order_id', 'amount', 'status', 'utr', 'created_at')
-    list_filter = ('status', 'created_at')
-    search_fields = ('platform_order_id', 'merchant_order_id', 'utr', 'merchant__name')
-    readonly_fields = ('platform_order_id',)
+    list_display = ('platform_order_id', 'merchant', 'merchant_order_id', 'gateway', 'amount', 'status', 'utr', 'created_at')
+    list_filter = ('status', 'gateway', 'created_at')
+    search_fields = ('platform_order_id', 'merchant_order_id', 'gateway_order_no', 'utr', 'merchant__name')
+    readonly_fields = ('platform_order_id', 'gateway_order_no', 'admin_note', 'rspay_callback_raw', 'completed_at')
 
 
 @admin.register(WebhookLog)

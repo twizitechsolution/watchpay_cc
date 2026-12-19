@@ -10,6 +10,8 @@ ENV/
 env/
 /backend/staticfiles/
 .env
+*.local
+backend/celerybeat-schedule
 
 # Node / Frontend
 node_modules/

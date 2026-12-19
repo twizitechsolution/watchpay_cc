@@ -22,6 +22,17 @@ from .views import (
     Merchant2FAVerifyView, MerchantPasswordChangeView,
     AdminReset2FAView, AdminResetPasswordView
 )
+from .watchpay_views import (
+    watchpay_notify_webhook,
+    watchpay_payout_notify_webhook,
+    watchpay_pay_return_page,
+    mock_watchpay_create_payin,
+    mock_watchpay_query_payin,
+    mock_watchpay_create_payout,
+    mock_watchpay_query_payout,
+    mock_watchpay_balance,
+    mock_watchpay_cashier_page,
+)
 
 router = DefaultRouter()
 router.register(r'admin-api/merchants', MerchantViewSet, basename='merchant-crud')
@@ -34,7 +45,14 @@ urlpatterns = [
     path('api/v1/payout/query', PublicPayoutQueryView.as_view(), name='api-payout-query'),
     path('api/v1/pay/bind-utr', PublicDepositBindUtrView.as_view(), name='api-pay-bind-utr'),
 
-    # 2. Upstream RSPay Webhooks
+    # 2. Upstream WatchPay Webhooks & Return Page
+    path('api/watchpay_notify.php', watchpay_notify_webhook, name='watchpay-notify-php'),
+    path('api/watchpay_payout_notify.php', watchpay_payout_notify_webhook, name='watchpay-payout-notify-php'),
+    path('webhook/watchpay/deposit/', watchpay_notify_webhook, name='webhook-watchpay-deposit'),
+    path('webhook/watchpay/payout/', watchpay_payout_notify_webhook, name='webhook-watchpay-payout'),
+    path('pay_return.php', watchpay_pay_return_page, name='watchpay-pay-return'),
+
+    # Legacy RSPay Webhooks
     path('webhook/rspay/deposit/', rspay_deposit_webhook, name='webhook-rspay-deposit'),
     path('webhook/rspay/payout/', rspay_payout_webhook, name='webhook-rspay-payout'),
 
@@ -70,7 +88,15 @@ urlpatterns = [
     # Register Merchant ViewSet CRUD patterns
     path('', include(router.urls)),
 
-    # 5. Upstream Mock Simulator & Cashier
+    # 5. Upstream WatchPay Mock Simulator & Cashier
+    path('mock/watchpay/pay/web', mock_watchpay_create_payin, name='mock-watchpay-create-payin'),
+    path('mock/watchpay/query/pay', mock_watchpay_query_payin, name='mock-watchpay-query-payin'),
+    path('mock/watchpay/pay/transfer', mock_watchpay_create_payout, name='mock-watchpay-create-payout'),
+    path('mock/watchpay/query/transfer', mock_watchpay_query_payout, name='mock-watchpay-query-payout'),
+    path('mock/watchpay/query/balance', mock_watchpay_balance, name='mock-watchpay-balance'),
+    path('mock/watchpay/cashier/<str:platform_order_id>/', mock_watchpay_cashier_page, name='mock-watchpay-cashier'),
+
+    # Legacy Mock Simulator & Cashier
     path('mock/rspay/apii/in/createOrder', mock_rspay_create_deposit, name='mock-rspay-create-deposit'),
     path('mock/rspay/apii/out/createOrder', mock_rspay_create_payout, name='mock-rspay-create-payout'),
     path('mock/rspay/apii/in/queryOrder', mock_rspay_query_deposit, name='mock-rspay-query-deposit'),

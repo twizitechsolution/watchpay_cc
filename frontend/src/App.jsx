@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, createContext, useContext, useRef } from 'react';
 import { 
   HashRouter as Router, 
   Routes, 
@@ -32,7 +32,8 @@ import {
   Search,
   Sliders,
   DollarSign,
-  Activity
+  Activity,
+  Globe
 } from 'lucide-react';
 import { 
   AreaChart, 
@@ -44,6 +45,67 @@ import {
   ResponsiveContainer 
 } from 'recharts';
 import { api } from './utils/api';
+import { TRANSLATIONS, applyDomTranslation } from './utils/i18n';
+
+// =====================================================================
+// GLOBAL LANGUAGE CONTEXT (Default: Chinese 'zh', toggleable with 'EN')
+// =====================================================================
+const LanguageContext = createContext({
+  lang: 'zh',
+  setLang: () => {},
+  t: (k) => k,
+});
+
+function LanguageProvider({ children }) {
+  const [lang, setLangState] = useState(() => localStorage.getItem('watchpay_lang') || 'zh');
+
+  const setLang = (next) => {
+    setLangState(next);
+    localStorage.setItem('watchpay_lang', next);
+    document.documentElement.lang = next === 'zh' ? 'zh-CN' : 'en';
+  };
+
+  useEffect(() => {
+    if (window.location.hash.startsWith('#/admin') || window.location.pathname.startsWith('/admin')) {
+      document.documentElement.lang = 'en';
+      document.title = 'WatchPay | Admin Console';
+      return;
+    }
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = (TRANSLATIONS[lang] && TRANSLATIONS[lang].brandTitle) || 'WatchPay | Payment Gateway Platform';
+  }, [lang]);
+
+  const t = (key) => (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) || (TRANSLATIONS.en && TRANSLATIONS.en[key]) || key;
+
+  return (
+    <LanguageContext.Provider value={{ lang, setLang, t }}>
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
+function useLang() {
+  return useContext(LanguageContext);
+}
+
+function LanguageToggle({ dark = false }) {
+  const { lang, setLang } = useLang();
+  return (
+    <button
+      type="button"
+      onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+      title={lang === 'zh' ? 'Switch to English' : '切换为中文'}
+      className={`inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer flex-shrink-0 ${
+        dark
+          ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100 shadow-sm'
+      }`}
+    >
+      <Globe size={13} className="text-orange-500" />
+      <span>{lang === 'zh' ? 'EN' : '中文'}</span>
+    </button>
+  );
+}
 
 // =====================================================================
 // GLOBAL TOAST NOTIFICATION UTILITY
@@ -172,6 +234,7 @@ function MerchantLogin() {
   const [provisioningUri, setProvisioningUri] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const navigate = useNavigate();
+  const { t, lang } = useLang();
 
   useEffect(() => {
     // If already logged in, redirect
@@ -252,117 +315,121 @@ function MerchantLogin() {
     <div className="bg-slate-950 text-white min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-orange-600/10 rounded-full blur-[120px]"></div>
       
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl relative">
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl relative">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-orange-500 to-amber-500"></div>
+        <div className="absolute top-4 right-4 z-10">
+          <LanguageToggle dark />
+        </div>
         
         {step === 'login' && (
           <>
-            <div className="text-center mb-8">
-              <div className="w-12 h-12 bg-orange-500 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-4 shadow-lg shadow-orange-500/20">W</div>
-              <h2 className="text-2xl font-bold text-white">Merchant Portal Login</h2>
-              <p className="text-xs text-slate-400 mt-1.5">Enter your gateway login credentials to access dashboard</p>
+            <div className="text-center mb-7 pt-4">
+              <div className="w-12 h-12 bg-orange-500 rounded-xl flex items-center justify-center font-bold text-white text-2xl mx-auto mb-3 shadow-lg shadow-orange-500/20">{t('brandBadge')}</div>
+              <div className="text-lg font-extrabold tracking-tight text-white font-mono mb-2">{lang === 'zh' ? t('brand') : <>WATCH<span className="text-orange-500">PAY</span></>}</div>
+              <h2 className="text-xl sm:text-2xl font-bold text-white">{t('signInTitle')}</h2>
+              <p className="text-xs text-slate-400 mt-1.5">{t('signInSubtitle')}</p>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Username / ID</label>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">{t('username')}</label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><User size={16} /></span>
                   <input type="text" value={username} onChange={e => setUsername(e.target.value)} required
-                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="e.g. merchant_username" />
+                         className="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder={t('usernamePlaceholder')} />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">Password</label>
+                <label className="block text-xs font-medium uppercase tracking-wider text-slate-400 mb-1.5">{t('password')}</label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500"><Lock size={16} /></span>
                   <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
-                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="••••••••" />
+                         className="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-white text-sm focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="••••••••" />
                 </div>
               </div>
 
               <button type="submit" disabled={loading}
-                      class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
-                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Sign In</span>}
+                      className="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
+                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>{t('signIn')}</span>}
               </button>
             </form>
           </>
         )}
 
         {step === '2fa_setup' && (
-          <div>
+          <div className="pt-4">
             <div className="text-center mb-6">
               <div className="w-12 h-12 bg-orange-500/10 border border-orange-500/30 rounded-xl flex items-center justify-center text-orange-500 mx-auto mb-3">
                 <Shield size={22} />
               </div>
-              <h3 className="text-lg font-bold text-white">Secure Your Account</h3>
-              <p className="text-[11px] text-slate-400 mt-1">Google Authenticator setup is mandatory for payment gateway security.</p>
+              <h3 className="text-lg font-bold text-white">{t('twoFactorSetupTitle')}</h3>
+              <p className="text-[11px] text-slate-400 mt-1">{t('twoFactorSetupSubtitle')}</p>
             </div>
             
             <div className="space-y-4">
               <div className="bg-slate-950 p-4 border border-slate-800/80 rounded-xl flex flex-col items-center">
-                <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mb-2">Step 1: Scan this QR Code</span>
+                <span className="text-[10px] text-slate-400 tracking-wide font-semibold mb-2 text-center">{t('scanQr')}</span>
                 <div className="bg-white p-2 rounded-lg mb-2">
                   <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(provisioningUri)}`} 
                        alt="TOTP QR Code" className="w-[150px] h-[150px] block" />
                 </div>
                 
-                <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mt-1 mb-1.5">Or enter manual setup key</span>
-                <div className="font-mono text-xs text-orange-400 select-all bg-slate-900 border border-slate-850 px-3 py-1.5 rounded-lg font-bold tracking-wider text-center w-full max-w-xs truncate">{twoFactorSecret}</div>
+                <span className="text-[10px] text-slate-500 uppercase tracking-widest font-semibold mt-1 mb-1.5">{t('secretKey')}</span>
+                <div className="font-mono text-xs text-orange-400 select-all bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg font-bold tracking-wider text-center w-full max-w-xs break-all">{twoFactorSecret}</div>
               </div>
 
               <form onSubmit={handle2FAVerifySubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Step 2: Enter 6-digit Authenticator Code</label>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">{t('otpLabel')}</label>
                   <input type="text" maxLength={6} value={totpCode} onChange={e => setTotpCode(e.target.value)} required
-                         class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="000000" />
+                         className="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="000000" />
                 </div>
 
                 <button type="submit" disabled={loading}
-                        class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
-                  {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Verify & Continue</span>}
+                        className="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
+                  {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>{t('verifyAndContinue')}</span>}
                 </button>
               </form>
 
               <button onClick={resetFlow} className="w-full text-slate-500 hover:text-white text-xs font-semibold text-center mt-2 transition">
-                ← Back to Login Credentials
+                ← {t('backToLogin')}
               </button>
             </div>
           </div>
         )}
 
         {step === '2fa_verify' && (
-          <div>
+          <div className="pt-4">
             <div className="text-center mb-6">
               <div className="w-12 h-12 bg-orange-500/10 border border-orange-500/30 rounded-xl flex items-center justify-center text-orange-500 mx-auto mb-3">
                 <Shield size={22} />
               </div>
-              <h3 className="text-lg font-bold text-white">Enter Authenticator Code</h3>
-              <p className="text-xs text-slate-400 mt-1">Open the Google Authenticator app to get your 6-digit pin code</p>
+              <h3 className="text-lg font-bold text-white">{t('twoFactorVerifyTitle')}</h3>
+              <p className="text-xs text-slate-400 mt-1">{t('twoFactorVerifySubtitle')}</p>
             </div>
             
             <form onSubmit={handle2FAVerifySubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Authenticator 2FA Code</label>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">{t('otpLabel')}</label>
                 <input type="text" maxLength={6} value={totpCode} onChange={e => setTotpCode(e.target.value)} required
-                       class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-xl tracking-widest focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="000000" />
+                       className="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white text-center font-mono text-xl tracking-widest focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-transparent transition" placeholder="000000" />
               </div>
 
               <button type="submit" disabled={loading}
-                      class="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
-                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Verify Login</span>}
+                      className="w-full bg-orange-500 hover:bg-orange-600 font-bold py-3.5 px-4 rounded-xl text-sm transition transform active:scale-[0.98] shadow-lg shadow-orange-500/10 flex justify-center items-center space-x-2">
+                {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>{t('verifyAndContinue')}</span>}
               </button>
             </form>
 
             <button onClick={resetFlow} className="w-full text-slate-500 hover:text-white text-xs font-semibold text-center mt-2 transition">
-              ← Back to Login Credentials
+              ← {t('backToLogin')}
             </button>
           </div>
         )}
 
         <div className="mt-8 pt-6 border-t border-slate-800 text-center text-xs text-slate-500">
-          <span>Payment Gateway provided by Winpey.</span>
+          <span>{lang === 'zh' ? '由 万付通 提供安全支付网关服务' : 'Payment Gateway provided by WatchPay.'}</span>
         </div>
       </div>
     </div>
@@ -385,6 +452,8 @@ function AdminLogin() {
   const navigate = useNavigate();
 
   useEffect(() => {
+    document.title = 'WatchPay | Admin Console';
+    document.documentElement.lang = 'en';
     if (localStorage.getItem('paynex_access_token') && localStorage.getItem('paynex_is_admin')) {
       navigate('/admin/dashboard');
     }
@@ -572,7 +641,7 @@ function AdminLogin() {
         )}
 
         <div className="mt-8 pt-6 border-t border-slate-800 text-center text-xs text-slate-500 flex justify-between items-center">
-          <span>Winpey Admin Console</span>
+          <span>WatchPay Admin Console</span>
           <Link to="/merchant/login" className="text-orange-400 hover:underline">Merchant Login</Link>
         </div>
       </div>
@@ -588,50 +657,87 @@ function AdminLogin() {
 function MerchantLayout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { lang, t } = useLang();
   const merchantJson = localStorage.getItem('paynex_merchant');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef(null);
+  const contentRef = useRef(null);
   
   useEffect(() => {
-    if (!localStorage.getItem('paynex_access_token') || localStorage.getItem('paynex_is_admin')) {
+    if (!localStorage.getItem('paynex_access_token') || localStorage.getItem('paynex_is_admin') || !merchantJson) {
       navigate('/merchant/login');
     }
-  }, [navigate]);
+  }, [navigate, merchantJson]);
 
   useEffect(() => {
-    // Auto close sidebar when route changes on mobile
+    // Auto close sidebar & profile dropdown when route changes
     setMobileMenuOpen(false);
+    setProfileMenuOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Apply complete bilingual translation (text nodes + placeholders) across all merchant sub-pages
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    const run = () => applyDomTranslation(root, lang);
+    run();
+    const timer = setTimeout(run, 80);
+    const timer2 = setTimeout(run, 300);
+    const observer = new MutationObserver(() => run());
+    observer.observe(root, { childList: true, subtree: true });
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(timer2);
+      observer.disconnect();
+    };
+  }, [lang, location.pathname]);
 
   if (!merchantJson) return null;
   const merchant = JSON.parse(merchantJson);
+  const displayMerchantName = lang === 'zh' && merchant.name === 'Demo Merchant' ? '演示商户' : merchant.name;
+  const displayMerchantId = (merchant.merchant_id || '')
+    .replace(/^(WINPEY|WATCHPAY)_/i, lang === 'zh' ? '万付通_' : 'WATCHPAY_');
+  const displayMerchantEmail = (merchant.email || '').replace(/@winpey\.com$/i, '@watchpay.com');
+  const displayAvatarChar = (displayMerchantName || 'W').charAt(0).toUpperCase();
 
   const handleLogout = () => {
     api.logout();
-    notify('Logged out!');
+    notify(lang === 'zh' ? '已退出登录' : 'Logged out!');
     navigate('/merchant/login');
   };
 
   const navItems = [
-    { label: 'Dashboard', path: '/merchant/dashboard', icon: <LayoutDashboard size={18} /> },
-    { label: 'Deposit History', path: '/merchant/deposits', icon: <ArrowDownLeft size={18} /> },
-    { label: 'Withdrawal History', path: '/merchant/withdrawals', icon: <ArrowUpRight size={18} /> },
-    { label: 'Withdraw Funds', path: '/merchant/withdraw', icon: <DollarSign size={18} /> },
-    { label: 'API Keys', path: '/merchant/keys', icon: <Key size={18} /> },
-    { label: 'Integration Guide', path: '/merchant/guide', icon: <BookOpen size={18} /> },
-    { label: 'Security Settings', path: '/merchant/security', icon: <Shield size={18} /> },
+    { label: t('navDashboard'), path: '/merchant/dashboard', icon: <LayoutDashboard size={18} /> },
+    { label: t('navDeposits'), path: '/merchant/deposits', icon: <ArrowDownLeft size={18} /> },
+    { label: t('navWithdrawals'), path: '/merchant/withdrawals', icon: <ArrowUpRight size={18} /> },
+    { label: t('navWithdraw'), path: '/merchant/withdraw', icon: <DollarSign size={18} /> },
+    { label: t('navKeys'), path: '/merchant/keys', icon: <Key size={18} /> },
+    { label: t('navGuide'), path: '/merchant/guide', icon: <BookOpen size={18} /> },
+    { label: t('navSecurity'), path: '/merchant/security', icon: <Shield size={18} /> },
   ];
 
   const renderSidebarContent = () => (
     <>
       <div>
         {/* Sidebar Logo */}
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+        <div className="p-5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-lg">W</div>
-            <span className="text-lg font-bold tracking-tight text-white font-mono">WIN<span className="text-orange-500">PEY</span></span>
+            <div className="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center font-bold text-white text-lg">{t('brandBadge')}</div>
+            <span className="text-lg font-bold tracking-tight text-white font-mono">{lang === 'zh' ? t('brand') : <>WATCH<span className="text-orange-500">PAY</span></>}</span>
           </div>
           {/* Mobile close button */}
-          <button onClick={() => setMobileMenuOpen(false)} className="md:hidden text-slate-450 hover:text-white transition-colors">
+          <button onClick={() => setMobileMenuOpen(false)} className="md:hidden text-slate-400 hover:text-white transition-colors p-1">
             <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -640,20 +746,20 @@ function MerchantLayout() {
 
         {/* Profile overview */}
         <div className="p-4 bg-slate-950/40 border-b border-slate-800/50">
-          <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">Client Profile</p>
-          <p className="text-sm font-semibold text-white truncate mt-0.5">{merchant.name}</p>
-          <p className="text-xs text-orange-400 font-mono mt-0.5">{merchant.merchant_id}</p>
+          <p className="text-[10px] text-slate-500 font-semibold tracking-widest uppercase">{t('clientProfile')}</p>
+          <p className="text-sm font-semibold text-white truncate mt-0.5">{displayMerchantName}</p>
+          <p className="text-xs text-orange-400 font-mono mt-0.5">{displayMerchantId}</p>
         </div>
 
         {/* Navigation Links */}
-        <nav className="p-4 space-y-1.5">
+        <nav className="p-3 sm:p-4 space-y-1">
           {navItems.map((item, idx) => {
             const active = location.pathname === item.path;
             return (
               <Link key={idx} to={item.path}
-                    className={`flex items-center space-x-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
+                    className={`flex items-center space-x-3 px-3.5 py-2.5 sm:py-3 rounded-xl text-sm font-medium transition-all ${active ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/10' : 'hover:bg-slate-800/80 hover:text-white'}`}>
                 {item.icon}
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
               </Link>
             );
           })}
@@ -661,62 +767,129 @@ function MerchantLayout() {
       </div>
 
       {/* Sidebar Footer */}
-      <div className="p-4 border-t border-slate-850">
+      <div className="p-4 border-t border-slate-800">
         <button onClick={handleLogout}
-                className="flex items-center space-x-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-850 hover:text-red-400 transition">
+                className="flex items-center space-x-3 w-full px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-red-400 transition">
           <LogOut size={18} />
-          <span>Sign Out</span>
+          <span>{t('logout')}</span>
         </button>
       </div>
     </>
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-slate-50 flex overflow-x-hidden">
       {/* Sidebar Desktop: Dark Navy */}
-      <aside className="hidden md:flex w-64 bg-slate-900 text-slate-300 flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
+      <aside className="hidden md:flex w-60 lg:w-64 bg-slate-900 text-slate-300 flex-col justify-between flex-shrink-0 shadow-xl border-r border-slate-800">
         {renderSidebarContent()}
       </aside>
 
       {/* Sidebar Mobile Overlay/Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
-          {/* Backdrop */}
           <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity" onClick={() => setMobileMenuOpen(false)}></div>
-          {/* Panel */}
-          <aside className="relative flex w-64 bg-slate-900 text-slate-300 flex-col justify-between shadow-2xl z-50 animate-slide-in">
+          <aside className="relative flex w-64 max-w-[80vw] bg-slate-900 text-slate-300 flex-col justify-between shadow-2xl z-50 overflow-y-auto">
             {renderSidebarContent()}
           </aside>
         </div>
       )}
 
       {/* Main Content Area */}
-      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto w-full">
+      <main className="flex-grow flex flex-col min-h-screen min-w-0 w-full overflow-x-hidden">
         {/* Top Header */}
-        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-4 md:px-8 py-4 flex-shrink-0">
-          <div className="flex items-center">
+        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-3 sm:px-6 lg:px-8 flex-shrink-0 sticky top-0 z-30">
+          <div className="flex items-center min-w-0">
             {/* Hamburger Trigger */}
             <button onClick={() => setMobileMenuOpen(true)}
-                    className="md:hidden mr-3 p-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-650 hover:bg-slate-100 transition">
+                    className="md:hidden mr-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 transition flex-shrink-0">
               <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
-            <h2 className="text-base md:text-lg font-bold text-slate-800 truncate">
-              {navItems.find(item => item.path === location.pathname)?.label || 'Merchant Panel'}
+            <h2 className="text-sm sm:text-base lg:text-lg font-bold text-slate-800 truncate">
+              {navItems.find(item => item.path === location.pathname)?.label || t('merchantPortal')}
             </h2>
           </div>
           
-          <div className="flex items-center space-x-2 md:space-x-4">
-            <span className="hidden sm:inline-block text-[10px] md:text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">Merchant Client</span>
-            <div className="w-8 h-8 md:w-9 md:h-9 bg-orange-100 border border-orange-200 rounded-full flex items-center justify-center text-orange-600 font-bold text-sm">
-              {merchant.name.charAt(0).toUpperCase()}
+          <div className="flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
+            {/* Translate Toggle Button right next to profile section */}
+            <LanguageToggle />
+            <span className="hidden lg:inline-block text-[10px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">
+              {t('merchantClient')}
+            </span>
+            <div ref={profileMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                aria-label="Open profile menu"
+                className="w-8 h-8 sm:w-9 sm:h-9 bg-orange-100 hover:bg-orange-200 border border-orange-200 rounded-full flex items-center justify-center text-orange-600 font-bold text-sm flex-shrink-0 cursor-pointer transition focus:outline-none focus:ring-2 focus:ring-orange-400"
+              >
+                {displayAvatarChar}
+              </button>
+
+              {profileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden">
+                  <div className="p-4 bg-slate-50 border-b border-slate-100">
+                    <div className="flex items-center space-x-3">
+                      <div className="w-10 h-10 bg-orange-500 text-white rounded-full flex items-center justify-center font-bold text-base flex-shrink-0">
+                        {displayAvatarChar}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-800 truncate">{displayMerchantName}</p>
+                        <p className="text-xs text-orange-600 font-mono truncate">{displayMerchantId}</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 pt-2.5 border-t border-slate-200/70 space-y-1 text-[11px] text-slate-500">
+                      {displayMerchantEmail && (
+                        <div className="flex justify-between gap-2">
+                          <span>{t('profileEmail')}</span>
+                          <span className="text-slate-700 font-medium truncate">{displayMerchantEmail}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-2">
+                        <span>{t('profileRole')}</span>
+                        <span className="text-slate-700 font-semibold">{t('profileRoleValue')}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-2 space-y-1">
+                    <Link
+                      to="/merchant/keys"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      <Key size={15} className="text-slate-500" />
+                      <span>{t('navKeys')}</span>
+                    </Link>
+                    <Link
+                      to="/merchant/security"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      <Shield size={15} className="text-slate-500" />
+                      <span>{t('navSecurity')}</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer"
+                    >
+                      <LogOut size={15} />
+                      <span>{t('logout')}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </header>
 
         {/* Content Body */}
-        <div className="p-4 md:p-8 flex-grow">
+        <div ref={contentRef} className="p-3 sm:p-5 lg:p-8 flex-grow min-w-0">
           <Routes>
             <Route path="dashboard" element={<MerchantDashboard />} />
             <Route path="deposits" element={<MerchantDeposits />} />
@@ -842,33 +1015,41 @@ function MerchantDashboard() {
   ];
 
   return (
-    <div className="space-y-8">
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
-        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
-          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Wallet Balance</span>
-          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.wallet_balance.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
-          <p className="text-[10px] text-green-600 font-semibold mt-1">Available for Payouts</p>
+    <div className="space-y-6 min-w-0">
+      {/* Metrics Row — Fully Responsive, Zero Overflow */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        <div className="bg-white border border-slate-200 p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition min-w-0">
+          <span className="block text-[11px] font-semibold text-slate-400 tracking-wider uppercase truncate">Wallet Balance</span>
+          <h3 className="text-xl xl:text-2xl font-bold text-slate-800 mt-2 tabular-nums break-words">
+            {summary.wallet_balance.toFixed(2)} <span className="text-xs font-semibold text-slate-500">INR</span>
+          </h3>
+          <p className="text-[11px] text-green-600 font-semibold mt-1">Available for Payouts</p>
         </div>
-        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
-          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Pending Balance</span>
-          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.pending_balance.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
-          <p className="text-[10px] text-amber-500 font-semibold mt-1">Held in transaction queue</p>
+        <div className="bg-white border border-slate-200 p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition min-w-0">
+          <span className="block text-[11px] font-semibold text-slate-400 tracking-wider uppercase truncate">Pending Balance</span>
+          <h3 className="text-xl xl:text-2xl font-bold text-slate-800 mt-2 tabular-nums break-words">
+            {summary.pending_balance.toFixed(2)} <span className="text-xs font-semibold text-slate-500">INR</span>
+          </h3>
+          <p className="text-[11px] text-amber-500 font-semibold mt-1">Held in transaction queue</p>
         </div>
-        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
-          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Today's Deposits</span>
-          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.total_deposits_today.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
-          <p className="text-[10px] text-slate-400 mt-1">Successful collect orders</p>
+        <div className="bg-white border border-slate-200 p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition min-w-0">
+          <span className="block text-[11px] font-semibold text-slate-400 tracking-wider uppercase truncate">Today's Deposits</span>
+          <h3 className="text-xl xl:text-2xl font-bold text-slate-800 mt-2 tabular-nums break-words">
+            {summary.total_deposits_today.toFixed(2)} <span className="text-xs font-semibold text-slate-500">INR</span>
+          </h3>
+          <p className="text-[11px] text-slate-400 mt-1">Successful collect orders</p>
         </div>
-        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
-          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Today's Payouts</span>
-          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.total_withdrawals_today.toFixed(2)} <span className="text-sm font-semibold text-slate-500">INR</span></h3>
-          <p className="text-[10px] text-slate-400 mt-1">Settled payout requests</p>
+        <div className="bg-white border border-slate-200 p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition min-w-0">
+          <span className="block text-[11px] font-semibold text-slate-400 tracking-wider uppercase truncate">Today's Payouts</span>
+          <h3 className="text-xl xl:text-2xl font-bold text-slate-800 mt-2 tabular-nums break-words">
+            {summary.total_withdrawals_today.toFixed(2)} <span className="text-xs font-semibold text-slate-500">INR</span>
+          </h3>
+          <p className="text-[11px] text-slate-400 mt-1">Settled payout requests</p>
         </div>
-        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition">
-          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">Collect Success Rate</span>
-          <h3 className="text-2xl font-bold text-slate-800 mt-2">{summary.success_rate}%</h3>
-          <p className="text-[10px] text-green-600 font-semibold mt-1 flex items-center"><TrendingUp size={10} className="mr-0.5" /> High volume processed</p>
+        <div className="bg-white border border-slate-200 p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition min-w-0 sm:col-span-2 lg:col-span-1">
+          <span className="block text-[11px] font-semibold text-slate-400 tracking-wider uppercase truncate">Collect Success Rate</span>
+          <h3 className="text-xl xl:text-2xl font-bold text-slate-800 mt-2 tabular-nums">{summary.success_rate}%</h3>
+          <p className="text-[11px] text-green-600 font-semibold mt-1 flex items-center"><TrendingUp size={11} className="mr-1 flex-shrink-0" /> High volume processed</p>
         </div>
       </div>
 
@@ -903,14 +1084,14 @@ function MerchantDashboard() {
         <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl text-white flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-center space-x-2">
-              <span className="text-[10px] font-semibold uppercase text-orange-400 tracking-widest bg-orange-950/60 border border-orange-900/50 px-2 py-0.5 rounded-md">Step 4: RSPay test</span>
+              <span className="text-[10px] font-semibold uppercase text-orange-400 tracking-widest bg-orange-950/60 border border-orange-900/50 px-2 py-0.5 rounded-md">WatchPay Test</span>
               <span className="flex h-2 w-2 relative">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
               </span>
             </div>
             
-            <h3 className="text-base font-bold text-white flex items-center"><Activity size={16} className="mr-2 text-orange-500" /> Test RSPay Integration</h3>
+            <h3 className="text-base font-bold text-white flex items-center"><Activity size={16} className="mr-2 text-orange-500" /> Test WatchPay Integration</h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">
               Verify your end-to-end payment gateway setup instantly. Generates a simulated checkout order to test real-time wallet credits.
             </p>
@@ -1884,7 +2065,7 @@ function MerchantAPIKeys() {
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full relative z-10 shadow-2xl space-y-4">
             <h4 className="font-bold text-slate-800 text-base">Are you absolutely sure?</h4>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Regenerating the API Secret will break active integrations. All new signed requests made using the old secret will be rejected by the Winpey engine.
+              Regenerating the API Secret will break active integrations. All new signed requests made using the old secret will be rejected by the WatchPay engine.
             </p>
             <div className="flex space-x-3 pt-2">
               <button onClick={() => setShowRegenModal(false)}
@@ -1901,34 +2082,36 @@ function MerchantAPIKeys() {
 
 function MerchantIntegrationGuide() {
   const [activeTab, setActiveTab] = useState('python');
-  
-  const codes = {
+  const { lang } = useLang();
+  const origin = window.location.origin;
+
+  const codesZh = {
     python: `import hashlib
 import requests
 
-api_key = "YOUR_API_KEY"
-api_secret = "YOUR_API_SECRET"
+api_key = "您的_API_KEY"
+api_secret = "您的_API_SECRET"
 
-# Prepare payload parameters
+# 准备请求参数
 params = {
     "merchant_order_id": "ORDER_1001",
     "amount": "200.00",
-    "user_name": "Sparsh",
+    "user_name": "客户A",
     "notify_url": "https://yourwebsite.com/api/callback",
     "currency": "INR",
     "ext": "passthrough"
 }
 
-# Sign helper function (ASCII sorted key-value mapping)
+# 签名生成函数（按 ASCII 升序排列键值对）
 def generate_signature(data, secret):
-    # Exclude None or empty values and 'sign'
+    # 排除空值与 sign 字段
     filtered = {k: v for k, v in data.items() if k != 'sign' and v is not None and str(v).strip() != ''}
     sorted_keys = sorted(filtered.keys())
     joined = "&".join(f"{k}={filtered[k]}" for k in sorted_keys)
     string_to_sign = f"{joined}&key={secret}"
     return hashlib.sha256(string_to_sign.encode()).hexdigest().lower()
 
-# Generate and inject sign
+# 生成并写入签名
 params['sign'] = generate_signature(params, api_secret)
 
 headers = {
@@ -1937,34 +2120,36 @@ headers = {
     "Content-Type": "application/json"
 }
 
-# Call platform API endpoint
-response = requests.post("https://winpey.com/api/v1/pay/create", json=params, headers=headers)
+# 调用万付通平台创建代收订单接口
+response = requests.post("${origin}/api/v1/pay/create", json=params, headers=headers)
 print(response.json())`,
-    curl: `curl -X POST https://winpey.com/api/v1/pay/create \\
-  -H "X-Api-Key: YOUR_API_KEY" \\
-  -H "X-Api-Secret: YOUR_API_SECRET" \\
+    curl: `# 调用万付通平台创建代收订单接口
+curl -X POST ${origin}/api/v1/pay/create \\
+  -H "X-Api-Key: 您的_API_KEY" \\
+  -H "X-Api-Secret: 您的_API_SECRET" \\
   -H "Content-Type: application/json" \\
   -d '{
     "merchant_order_id": "ORDER_10132",
     "amount": "100.00",
-    "user_name": "Sparsh",
-    "notify_url": "http://yourserver.com/callback",
+    "user_name": "客户A",
+    "notify_url": "https://yourserver.com/callback",
     "sign": "01dc6c13ed244e561854b861b73e2bd4964949580f3e77459cf1a7d89b592b"
   }'`,
     js: `const axios = require('axios');
 const crypto = require('crypto');
 
-const apiKey = "YOUR_API_KEY";
-const apiSecret = "YOUR_API_SECRET";
+const apiKey = "您的_API_KEY";
+const apiSecret = "您的_API_SECRET";
 
+// 准备请求参数
 const payload = {
   merchant_order_id: "ORDER_5548",
   amount: "350.00",
-  user_name: "Customer A",
+  user_name: "客户A",
   notify_url: "https://yourwebsite.com/webhook",
 };
 
-// Generate Signature
+// 生成 SHA256 签名（按 ASCII 升序排列）
 const signParams = {...payload};
 const sortedKeys = Object.keys(signParams).sort();
 const joined = sortedKeys.map(k => \`\${k}=\${signParams[k]}\`).join('&');
@@ -1973,7 +2158,155 @@ const signature = crypto.createHash('sha256').update(stringToSign).digest('hex')
 
 payload.sign = signature;
 
-axios.post('https://winpey.com/api/v1/pay/create', payload, {
+// 发送创建代收订单请求
+axios.post('${origin}/api/v1/pay/create', payload, {
+  headers: {
+    'X-Api-Key': apiKey,
+    'X-Api-Secret': apiSecret
+  }
+}).then(res => console.log(res.data));`,
+    php: `<?php
+$apiKey = "您的_API_KEY";
+$apiSecret = "您的_API_SECRET";
+
+// 准备请求参数
+$params = [
+    "merchant_order_id" => "MCH_ORDER_" . time(),
+    "amount" => "200.00",
+    "user_name" => "客户A",
+    "notify_url" => "https://yourwebsite.com/api/callback.php",
+    "redirect_url" => "https://yourwebsite.com/success.php",
+    "currency" => "INR",
+    "ext" => "billing_metadata"
+];
+
+// 签名生成函数（按 ASCII 升序排列键值对）
+function generate_signature($data, $secret) {
+    // 1. 排除空值与 sign 字段
+    $filtered = array_filter($data, function($val, $key) {
+        return $key !== 'sign' && $val !== null && trim($val) !== '';
+    }, ARRAY_FILTER_USE_BOTH);
+
+    // 2. 按键名 ASCII 升序排列
+    ksort($filtered);
+
+    // 3. 拼接 key=value
+    $pairs = [];
+    foreach ($filtered as $key => $val) {
+        $pairs[] = "$key=$val";
+    }
+    $joined = implode("&", $pairs);
+
+    // 4. 追加平台密钥
+    $string_to_sign = $joined . "&key=" . $secret;
+
+    // 5. 生成小写 SHA256 哈希
+    return strtolower(hash("sha256", $string_to_sign));
+}
+
+// 生成签名并加入参数
+$params['sign'] = generate_signature($params, $apiSecret);
+
+$url = "${origin}/api/v1/pay/create";
+$payload = json_encode($params);
+
+// 使用 cURL 发送 POST 请求
+$ch = curl_init($url);
+curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+curl_setopt($ch, CURLOPT_POST, true);
+curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+curl_setopt($ch, CURLOPT_HTTPHEADER, [
+    "X-Api-Key: " . $apiKey,
+    "X-Api-Secret: " . $apiSecret,
+    "Content-Type: application/json"
+]);
+
+$response = curl_exec($ch);
+if (curl_errno($ch)) {
+    echo "连接错误: " . curl_error($ch);
+} else {
+    $resData = json_decode($response, true);
+    print_r($resData);
+}
+curl_close($ch);
+?>`
+  };
+
+  const codesEn = {
+    python: `import hashlib
+import requests
+
+api_key = "YOUR_API_KEY"
+api_secret = "YOUR_API_SECRET"
+
+# Prepare request payload parameters
+params = {
+    "merchant_order_id": "ORDER_1001",
+    "amount": "200.00",
+    "user_name": "Customer A",
+    "notify_url": "https://yourwebsite.com/api/callback",
+    "currency": "INR",
+    "ext": "passthrough"
+}
+
+# Sign helper function (ASCII sorted key-value mapping)
+def generate_signature(data, secret):
+    # Exclude None, empty values, and 'sign'
+    filtered = {k: v for k, v in data.items() if k != 'sign' and v is not None and str(v).strip() != ''}
+    sorted_keys = sorted(filtered.keys())
+    joined = "&".join(f"{k}={filtered[k]}" for k in sorted_keys)
+    string_to_sign = f"{joined}&key={secret}"
+    return hashlib.sha256(string_to_sign.encode()).hexdigest().lower()
+
+# Generate and inject signature
+params['sign'] = generate_signature(params, api_secret)
+
+headers = {
+    "X-Api-Key": api_key,
+    "X-Api-Secret": api_secret,
+    "Content-Type": "application/json"
+}
+
+# Call WatchPay API to create a pay-in order
+response = requests.post("${origin}/api/v1/pay/create", json=params, headers=headers)
+print(response.json())`,
+    curl: `# Call WatchPay API to create a pay-in order
+curl -X POST ${origin}/api/v1/pay/create \\
+  -H "X-Api-Key: YOUR_API_KEY" \\
+  -H "X-Api-Secret: YOUR_API_SECRET" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "merchant_order_id": "ORDER_10132",
+    "amount": "100.00",
+    "user_name": "Customer A",
+    "notify_url": "https://yourserver.com/callback",
+    "sign": "01dc6c13ed244e561854b861b73e2bd4964949580f3e77459cf1a7d89b592b"
+  }'`,
+    js: `const axios = require('axios');
+const crypto = require('crypto');
+
+const apiKey = "YOUR_API_KEY";
+const apiSecret = "YOUR_API_SECRET";
+
+// Prepare request payload
+const payload = {
+  merchant_order_id: "ORDER_5548",
+  amount: "350.00",
+  user_name: "Customer A",
+  notify_url: "https://yourwebsite.com/webhook",
+};
+
+// Generate SHA256 signature (ASCII ascending key order)
+const signParams = {...payload};
+const sortedKeys = Object.keys(signParams).sort();
+const joined = sortedKeys.map(k => \`\${k}=\${signParams[k]}\`).join('&');
+const stringToSign = \`\${joined}&key=\${apiSecret}\`;
+const signature = crypto.createHash('sha256').update(stringToSign).digest('hex').toLowerCase();
+
+payload.sign = signature;
+
+// Send pay-in creation request to WatchPay
+axios.post('${origin}/api/v1/pay/create', payload, {
   headers: {
     'X-Api-Key': apiKey,
     'X-Api-Secret': apiSecret
@@ -1987,7 +2320,7 @@ $apiSecret = "YOUR_API_SECRET";
 $params = [
     "merchant_order_id" => "MCH_ORDER_" . time(),
     "amount" => "200.00",
-    "user_name" => "Sparsh",
+    "user_name" => "Customer A",
     "notify_url" => "https://yourwebsite.com/api/callback.php",
     "redirect_url" => "https://yourwebsite.com/success.php",
     "currency" => "INR",
@@ -1996,7 +2329,7 @@ $params = [
 
 // Sign helper function (ASCII sorted key-value mapping)
 function generate_signature($data, $secret) {
-    // 1. Exclude None, empty values, and 'sign'
+    // 1. Exclude null, empty values, and 'sign'
     $filtered = array_filter($data, function($val, $key) {
         return $key !== 'sign' && $val !== null && trim($val) !== '';
     }, ARRAY_FILTER_USE_BOTH);
@@ -2004,7 +2337,7 @@ function generate_signature($data, $secret) {
     // 2. Sort keys alphabetically (ASCII ascending)
     ksort($filtered);
 
-    // 3. Concatenate key=value
+    // 3. Concatenate key=value pairs
     $pairs = [];
     foreach ($filtered as $key => $val) {
         $pairs[] = "$key=$val";
@@ -2014,17 +2347,17 @@ function generate_signature($data, $secret) {
     // 4. Append platform secret key
     $string_to_sign = $joined . "&key=" . $secret;
 
-    // 5. SHA256 hash -> lowercase hex string
+    // 5. Return lowercase SHA256 hex digest
     return strtolower(hash("sha256", $string_to_sign));
 }
 
-// Generate signature and add to parameters
+// Generate signature and attach to payload
 $params['sign'] = generate_signature($params, $apiSecret);
 
-$url = "https://winpey.com/api/v1/pay/create";
+$url = "${origin}/api/v1/pay/create";
 $payload = json_encode($params);
 
-// Send POST request using standard PHP cURL
+// Send POST request using PHP cURL
 $ch = curl_init($url);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_POST, true);
@@ -2046,9 +2379,11 @@ curl_close($ch);
 ?>`
   };
 
+  const codes = lang === 'zh' ? codesZh : codesEn;
+
   const handleCopy = () => {
     navigator.clipboard.writeText(codes[activeTab]);
-    notify('Code template copied!');
+    notify(lang === 'zh' ? '代码模板已复制！' : 'Code template copied!');
   };
 
   return (
@@ -2057,7 +2392,7 @@ curl_close($ch);
         <div>
           <h3 className="font-bold text-slate-800 text-lg mb-1.5">Developer Integration Guide</h3>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Integrate the Winpey gateway public API. Generate SHA256 signatures for security and pass API headers on each outbound transaction.
+            Integrate the WatchPay gateway public API. Generate SHA256 signatures for security and pass API headers on each outbound transaction.
           </p>
         </div>
 
@@ -2211,6 +2546,8 @@ function AdminLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
+    document.title = 'WatchPay | Admin Console';
+    document.documentElement.lang = 'en';
     if (!localStorage.getItem('paynex_access_token') || !localStorage.getItem('paynex_is_admin')) {
       navigate('/admin/login');
     }
@@ -2242,7 +2579,7 @@ function AdminLayout() {
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center space-x-2">
             <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center font-bold text-white text-lg">W</div>
-            <span className="text-lg font-bold tracking-tight text-white font-mono">WIN<span className="text-orange-500">PEY</span></span>
+            <span className="text-lg font-bold tracking-tight text-white font-mono">WATCH<span className="text-orange-500">PAY</span></span>
           </div>
           {/* Mobile close button */}
           <button onClick={() => setMobileMenuOpen(false)} className="md:hidden text-slate-450 hover:text-white transition-colors">
@@ -3606,24 +3943,38 @@ function AdminWithdrawals() {
 function AdminSettings() {
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
-  
+  const [testing, setTesting] = useState(false);
+  const [diagLogs, setDiagLogs] = useState([]);
+
   // Fields
   const [platformName, setPlatformName] = useState('');
   const [supportEmail, setSupportEmail] = useState('');
-  const [rspayMchId, setRspayMchId] = useState('');
-  const [rspaySecret, setRspaySecret] = useState('');
-  const [rspayBaseUrl, setRspayBaseUrl] = useState('https://api.rs-pay.cc');
+  const [watchpayEnabled, setWatchpayEnabled] = useState(true);
+  const [watchpayBaseUrl, setWatchpayBaseUrl] = useState('https://api.wataiglobal.com');
+  const [watchpayMchId, setWatchpayMchId] = useState('');
+  const [watchpayPayinKey, setWatchpayPayinKey] = useState('');
+  const [watchpayPayoutKey, setWatchpayPayoutKey] = useState('');
+  const [watchpayPayType, setWatchpayPayType] = useState('101');
+  const [watchpayBankCode, setWatchpayBankCode] = useState('IDPT0001');
+  const [siteBaseUrl, setSiteBaseUrl] = useState('');
+  const [depositExpiryMinutes, setDepositExpiryMinutes] = useState(60);
 
   useEffect(() => {
     const fetchConfig = async () => {
       try {
         const data = await api.get('/admin-api/platform-config/');
         setConfig(data);
-        setPlatformName(data.platform_name);
-        setSupportEmail(data.support_email);
-        setRspayMchId(data.rspay_merchant_id || '');
-        setRspaySecret(data.rspay_secret_key || '');
-        setRspayBaseUrl(data.rspay_base_url || 'https://api.rs-pay.cc');
+        setPlatformName(data.platform_name || 'Winpey');
+        setSupportEmail(data.support_email || 'support@winpey.com');
+        setWatchpayEnabled(data.watchpay_enabled !== false);
+        setWatchpayBaseUrl(data.watchpay_base_url || 'https://api.wataiglobal.com');
+        setWatchpayMchId(data.watchpay_mch_id || '');
+        setWatchpayPayinKey(data.watchpay_payin_key || '');
+        setWatchpayPayoutKey(data.watchpay_payout_key || '');
+        setWatchpayPayType(data.watchpay_pay_type || '101');
+        setWatchpayBankCode(data.watchpay_bank_code || 'IDPT0001');
+        setSiteBaseUrl(data.site_base_url || '');
+        setDepositExpiryMinutes(data.deposit_expiry_minutes || 60);
       } catch (err) {
         notify(err.message, 'error');
       } finally {
@@ -3640,16 +3991,37 @@ function AdminSettings() {
       const payload = {
         platform_name: platformName,
         support_email: supportEmail,
-        rspay_merchant_id: rspayMchId,
-        rspay_secret_key: rspaySecret,
-        rspay_base_url: rspayBaseUrl
+        watchpay_enabled: watchpayEnabled,
+        watchpay_base_url: watchpayBaseUrl.trim().replace(/\/+$/, ''),
+        watchpay_mch_id: watchpayMchId.trim(),
+        watchpay_payin_key: watchpayPayinKey.trim(),
+        watchpay_payout_key: watchpayPayoutKey.trim(),
+        watchpay_pay_type: watchpayPayType.trim() || '101',
+        watchpay_bank_code: watchpayBankCode.trim() || 'IDPT0001',
+        site_base_url: siteBaseUrl.trim().replace(/\/+$/, ''),
+        deposit_expiry_minutes: Number(depositExpiryMinutes) || 60,
       };
-      await api.post('/admin-api/platform-config/', payload);
-      notify('Platform configs updated successfully!');
+      const updated = await api.post('/admin-api/platform-config/', payload);
+      setConfig(updated);
+      notify('WatchPay platform settings saved successfully!');
     } catch (err) {
       notify(err.message || 'Config update failed', 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTesting(true);
+    setDiagLogs([]);
+    try {
+      const res = await api.post('/admin-api/rspay/test-connection', {});
+      setDiagLogs(res.logs || []);
+      notify(res.success ? 'WatchPay connection verified!' : 'WatchPay check reported issues.', res.success ? 'success' : 'error');
+    } catch (err) {
+      notify(err.message || 'Diagnostics failed', 'error');
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -3662,11 +4034,11 @@ function AdminSettings() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-6">
       <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
-        <h3 className="font-bold text-slate-800 text-lg mb-1.5">Aggregation Gateway settings</h3>
+        <h3 className="font-bold text-slate-800 text-lg mb-1.5">WatchPay Gateway Settings</h3>
         <p className="text-xs text-slate-400 leading-relaxed mb-6">
-          Configure platform credentials and link with the upstream payment processor (RSPay). Use custom URLs for simulation modes.
+          Configure WatchPay (Pay-in & Pay-out) credentials, MD5 keys, callback URL override, and order expiry. Zero merchant credentials are hardcoded in code.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -3685,37 +4057,92 @@ function AdminSettings() {
           </div>
 
           <div className="border-t border-slate-100 pt-4 space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Upstream Processor (RSPay) configuration</h4>
-            
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Upstream Processor (WatchPay) Configuration</h4>
+              <label className="inline-flex items-center space-x-2 cursor-pointer">
+                <input type="checkbox" checked={watchpayEnabled} onChange={e => setWatchpayEnabled(e.target.checked)}
+                       className="w-4 h-4 text-indigo-600 rounded border-slate-300" />
+                <span className="text-xs font-semibold text-slate-700">watchpay_enabled</span>
+              </label>
+            </div>
+
             <div className="border border-indigo-100 bg-indigo-50/50 rounded-xl p-4 text-xs text-indigo-800 leading-relaxed">
-              <span className="font-bold">Sandbox/Simulator Trigger Notice:</span>
-              <p className="mt-0.5">Leave the RSPay Merchant ID or Secret Key empty, or set the Upstream Base URL to pointing locally, to activate our built-in Sandbox Cashier. This routes checkout endpoints to the simulator automatically!</p>
+              <span className="font-bold">Sandbox Mode Notice:</span>
+              <p className="mt-0.5">Leave WatchPay Merchant ID or Payin Key empty to automatically run in the built-in <strong>WatchPay Sandbox Simulator</strong> for local end-to-end testing. Deposits are strictly auto-verified by WatchPay MD5 webhook/query — manual Approve/Reject is disabled.</p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">WatchPay Base URL (watchpay_base_url)</label>
+                <input type="text" value={watchpayBaseUrl} onChange={e => setWatchpayBaseUrl(e.target.value)} required
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="https://api.wataiglobal.com" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">WatchPay Merchant ID (watchpay_mch_id)</label>
+                <input type="text" value={watchpayMchId} onChange={e => setWatchpayMchId(e.target.value)}
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. 100888001" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Payin Secret Key (watchpay_payin_key)</label>
+                <input type="text" value={watchpayPayinKey} onChange={e => setWatchpayPayinKey(e.target.value)}
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="MD5 Payin Key from WatchPay" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Payout Secret Key (watchpay_payout_key)</label>
+                <input type="text" value={watchpayPayoutKey} onChange={e => setWatchpayPayoutKey(e.target.value)}
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="MD5 Payout Key (optional fallback to Payin Key)" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Pay Type (watchpay_pay_type)</label>
+                <input type="text" value={watchpayPayType} onChange={e => setWatchpayPayType(e.target.value)}
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="101" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Default Payout Bank Code</label>
+                <input type="text" value={watchpayBankCode} onChange={e => setWatchpayBankCode(e.target.value)}
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="IDPT0001" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Pending Order Expiry (Minutes)</label>
+                <input type="number" min="1" max="1440" value={depositExpiryMinutes} onChange={e => setDepositExpiryMinutes(e.target.value)}
+                       className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+              </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5">RSPay Merchant ID</label>
-              <input type="text" value={rspayMchId} onChange={e => setRspayMchId(e.target.value)}
-                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. MerchantTest01" />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5">RSPay Secret Key</label>
-              <input type="text" value={rspaySecret} onChange={e => setRspaySecret(e.target.value)}
-                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. 7f1fce68225f4a40bcc794bd48ecc127" />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5">RSPay Base API URL</label>
-              <input type="text" value={rspayBaseUrl} onChange={e => setRspayBaseUrl(e.target.value)} required
-                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" />
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">Site Base URL Override (site_base_url — HTTPS for notify_url & page_url)</label>
+              <input type="text" value={siteBaseUrl} onChange={e => setSiteBaseUrl(e.target.value)}
+                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="https://yourdomain.com (leave blank for auto)" />
             </div>
           </div>
 
-          <button type="submit" disabled={loading}
-                  class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 px-4 rounded-xl text-xs transition shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
-            {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Save Configurations</span>}
-          </button>
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <button type="submit" disabled={loading}
+                    className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 px-4 rounded-xl text-xs transition shadow-lg shadow-indigo-600/10 flex justify-center items-center space-x-2">
+              {loading ? <RefreshCw className="animate-spin" size={16} /> : <span>Save WatchPay Settings</span>}
+            </button>
+            <button type="button" onClick={handleTestConnection} disabled={testing}
+                    className="bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 px-5 rounded-xl text-xs transition flex justify-center items-center space-x-2">
+              {testing ? <RefreshCw className="animate-spin" size={16} /> : <span>Test WatchPay Connection</span>}
+            </button>
+          </div>
         </form>
+
+        {diagLogs.length > 0 && (
+          <div className="mt-5 bg-slate-950 text-emerald-400 p-4 rounded-xl font-mono text-[11px] space-y-1 max-h-60 overflow-y-auto">
+            {diagLogs.map((line, idx) => <div key={idx}>{line}</div>)}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -3726,29 +4153,39 @@ function AdminSettings() {
 // MAIN ROUTING BOOTSTRAP
 // =====================================================================
 function App() {
-  return (
-    <Router>
-      <div className="min-h-screen bg-slate-50">
-        <Routes>
-          {/* Main landing portal */}
-          <Route path="/" element={<LandingPage />} />
-          
-          {/* Merchant portal paths */}
-          <Route path="/merchant/login" element={<MerchantLogin />} />
-          <Route path="/merchant/*" element={<MerchantLayout />} />
+  useEffect(() => {
+    // Support direct visits like /admin/login or /admin/dashboard without '#'
+    const p = window.location.pathname;
+    if (p.startsWith('/admin') && (!window.location.hash || window.location.hash === '#/')) {
+      window.location.replace(`/#${p}`);
+    }
+  }, []);
 
-          {/* Admin panel paths */}
-          <Route path="/admin/login" element={<AdminLogin />} />
-          <Route path="/admin/*" element={<AdminLayout />} />
+  return (
+    <LanguageProvider>
+      <Router>
+        <div className="min-h-screen bg-slate-50">
+          <Routes>
+            {/* Direct redirect to merchant login (no unnecessary landing page) */}
+            <Route path="/" element={<Navigate to="/merchant/login" replace />} />
+            
+            {/* Merchant portal paths */}
+            <Route path="/merchant/login" element={<MerchantLogin />} />
+            <Route path="/merchant/*" element={<MerchantLayout />} />
+
+            {/* Admin panel paths */}
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin/*" element={<AdminLayout />} />
+            
+            {/* Wildcard redirect */}
+            <Route path="*" element={<Navigate to="/merchant/login" replace />} />
+          </Routes>
           
-          {/* Wildcard redirect */}
-          <Route path="*" element={<Navigate to="/" />} />
-        </Routes>
-        
-        {/* Unified premium custom toast */}
-        <ToastContainer />
-      </div>
-    </Router>
+          {/* Unified premium custom toast */}
+          <ToastContainer />
+        </div>
+      </Router>
+    </LanguageProvider>
   );
 }
 

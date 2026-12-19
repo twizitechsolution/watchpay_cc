@@ -214,6 +214,181 @@ class RSPayClient:
         return self._post('/apii/dfOuterPZ', payload)
 
 
+# =====================================================================
+# WATCHPAY (WATAIGLOBAL) MD5 SIGNING & HTTP CLIENT
+# =====================================================================
+
+def format_watchpay_amount(amount) -> str:
+    """
+    Formats amount without trailing .00 (e.g. '300', '1000', '150.5').
+    """
+    from decimal import Decimal
+    d = Decimal(str(amount)).normalize()
+    s = format(d, 'f')
+    if '.' in s:
+        s = s.rstrip('0').rstrip('.')
+    return s or '0'
+
+
+def get_ist_now_str() -> str:
+    """
+    Returns current timestamp string in Asia/Kolkata (Y-m-d H:i:s).
+    """
+    from datetime import datetime, timezone, timedelta
+    ist = timezone(timedelta(hours=5, minutes=30))
+    return datetime.now(ist).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def watchpay_sign(params: dict, merchant_key: str) -> str:
+    """
+    Exact WatchPay MD5 signing specification:
+    1. Filter out 'sign', 'sign_type', 'signType', and any None or empty-string '' values.
+    2. Sort remaining keys in ASCII ascending order.
+    3. Build raw query string without URL-encoding values: k1=v1&k2=v2...&key=<merchant_key>.
+    4. Return lowercase MD5 hex digest.
+    """
+    excluded = {'sign', 'sign_type', 'signType'}
+    filtered = {}
+    for k, v in (params or {}).items():
+        if k in excluded or v is None:
+            continue
+        v_str = str(v)
+        if v_str == '':
+            continue
+        filtered[str(k)] = v_str
+
+    sorted_keys = sorted(filtered.keys())
+    sign_source = '&'.join(f"{k}={filtered[k]}" for k in sorted_keys)
+    sign_source = f"{sign_source}&key={merchant_key}"
+    return hashlib.md5(sign_source.encode('utf-8')).hexdigest().lower()
+
+
+def watchpay_verify(params: dict, merchant_key: str) -> bool:
+    """
+    Verifies a WatchPay MD5 signature using constant-time comparison.
+    """
+    import hmac
+    if not params or not merchant_key:
+        return False
+    received = str(params.get('sign') or '').strip().lower()
+    if not received:
+        return False
+    expected = watchpay_sign(params, merchant_key)
+    return hmac.compare_digest(expected, received)
+
+
+def get_public_base_url(request, config) -> str:
+    """
+    Returns the base URL for WatchPay notify_url & page_url.
+    Uses PlatformConfig.site_base_url override if set, otherwise request scheme + host.
+    """
+    if config and getattr(config, 'site_base_url', None):
+        return config.site_base_url.strip().rstrip('/')
+    scheme = request.META.get('HTTP_X_FORWARDED_PROTO') or request.scheme or 'http'
+    return f"{scheme}://{request.get_host()}"
+
+
+class WatchPayClient:
+    """
+    HTTP client for WatchPay (Wataiglobal) Pay-in & Pay-out APIs.
+    All requests use application/x-www-form-urlencoded with MD5 signatures.
+    Zero hardcoded merchant credentials.
+    """
+    def __init__(self, base_url: str, mch_id: str, payin_key: str = '', payout_key: str = '', pay_type: str = '101', default_bank_code: str = 'IDPT0001'):
+        self.base_url = (base_url or '').strip().rstrip('/')
+        self.mch_id = (mch_id or '').strip()
+        self.payin_key = (payin_key or '').strip()
+        self.payout_key = (payout_key or '').strip()
+        self.pay_type = (pay_type or '101').strip()
+        self.default_bank_code = (default_bank_code or 'IDPT0001').strip()
+
+    def _post_form(self, path: str, payload: dict, secret_key: str, timeout: float = 10.0) -> dict:
+        url = f"{self.base_url}{path}"
+        signed = dict(payload)
+        signed['sign_type'] = 'MD5'
+        signed['sign'] = watchpay_sign(signed, secret_key)
+
+        logger.info(f"[WATCHPAY] POST {url} mch_id={signed.get('mch_id')} mch_order_no={signed.get('mch_order_no') or signed.get('mch_transferId')}")
+        try:
+            res = requests.post(
+                url,
+                data=signed,
+                headers={'Content-Type': 'application/x-www-form-urlencoded'},
+                timeout=timeout,
+                verify=True,
+            )
+            data = res.json()
+            logger.info(f"[WATCHPAY] Response {res.status_code} from {path}: {data}")
+            return data
+        except Exception as e:
+            logger.error(f"[WATCHPAY] Request failed for {path}: {e}")
+            return {'respCode': 'FAIL', 'tradeMsg': f'Connection error: {str(e)}', 'error': str(e)}
+
+    def create_payin_order(self, mch_order_no: str, amount, notify_url: str, page_url: str, goods_name: str = 'Wallet Recharge', pay_type: str = None) -> dict:
+        """
+        POST <base_url>/pay/web
+        """
+        payload = {
+            'version': '1.0',
+            'mch_id': self.mch_id,
+            'notify_url': str(notify_url),
+            'page_url': str(page_url),
+            'mch_order_no': str(mch_order_no),
+            'pay_type': str(pay_type or self.pay_type or '101'),
+            'trade_amount': format_watchpay_amount(amount),
+            'order_date': get_ist_now_str(),
+            'goods_name': str(goods_name or 'Wallet Recharge')[:50],
+        }
+        return self._post_form('/pay/web', payload, self.payin_key, timeout=10.0)
+
+    def query_payin_order(self, mch_order_no: str, timeout: float = 2.5) -> dict:
+        """
+        POST <base_url>/query/pay
+        """
+        payload = {
+            'mch_id': self.mch_id,
+            'mch_order_no': str(mch_order_no),
+        }
+        return self._post_form('/query/pay', payload, self.payin_key, timeout=timeout)
+
+    def create_payout_order(self, mch_transfer_id: str, amount, account_name: str, account_number: str, ifsc_code: str = '', bank_code: str = '', notify_url: str = '', remark: str = 'Payout') -> dict:
+        """
+        POST <base_url>/pay/transfer
+        """
+        payload = {
+            'mch_id': self.mch_id,
+            'mch_transferId': str(mch_transfer_id),
+            'transfer_amount': format_watchpay_amount(amount),
+            'apply_date': get_ist_now_str(),
+            'bank_code': str(bank_code or self.default_bank_code or 'IDPT0001'),
+            'receive_name': str(account_name),
+            'receive_account': str(account_number),
+            'remark': str(ifsc_code or remark),
+        }
+        if notify_url:
+            payload['back_url'] = str(notify_url)
+        return self._post_form('/pay/transfer', payload, self.payout_key or self.payin_key, timeout=10.0)
+
+    def query_payout_order(self, mch_transfer_id: str, timeout: float = 5.0) -> dict:
+        """
+        POST <base_url>/query/transfer
+        """
+        payload = {
+            'mch_id': self.mch_id,
+            'mch_transferId': str(mch_transfer_id),
+        }
+        return self._post_form('/query/transfer', payload, self.payout_key or self.payin_key, timeout=timeout)
+
+    def query_balance(self, timeout: float = 5.0) -> dict:
+        """
+        POST <base_url>/query/balance
+        """
+        payload = {
+            'mch_id': self.mch_id,
+        }
+        return self._post_form('/query/balance', payload, self.payout_key or self.payin_key, timeout=timeout)
+
+
 def get_fernet():
     import base64
     from django.conf import settings
