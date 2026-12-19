@@ -56,7 +56,7 @@ class ApiClient {
           return this.request(path, options);
         } else {
           this.logout();
-          window.location.href = path.startsWith('/admin') ? '/admin/login' : '/merchant/login';
+          window.location.href = path.startsWith('/admin-api') ? '/#/wp-ctrl-8x4k/login' : '/#/merchant/login';
           throw new Error('Session expired. Please log in again.');
         }
       }

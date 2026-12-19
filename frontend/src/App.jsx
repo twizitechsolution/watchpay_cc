@@ -66,7 +66,7 @@ function LanguageProvider({ children }) {
   };
 
   useEffect(() => {
-    if (window.location.hash.startsWith('#/admin') || window.location.pathname.startsWith('/admin')) {
+    if (window.location.hash.startsWith('#/wp-ctrl-8x4k') || window.location.pathname.startsWith('/wp-ctrl-8x4k')) {
       document.documentElement.lang = 'en';
       document.title = 'WatchPay | Admin Console';
       return;
@@ -455,7 +455,7 @@ function AdminLogin() {
     document.title = 'WatchPay | Admin Console';
     document.documentElement.lang = 'en';
     if (localStorage.getItem('paynex_access_token') && localStorage.getItem('paynex_is_admin')) {
-      navigate('/admin/dashboard');
+      navigate('/wp-ctrl-8x4k/dashboard');
     }
   }, [navigate]);
 
@@ -481,7 +481,7 @@ function AdminLogin() {
         localStorage.setItem('paynex_is_admin', 'true');
         localStorage.removeItem('paynex_merchant');
         notify('Super Admin Authenticated!');
-        navigate('/admin/dashboard');
+        navigate('/wp-ctrl-8x4k/dashboard');
       }
     } catch (err) {
       notify(err.message || 'Admin authentication failed. Credentials must have superuser permissions.', 'error');
@@ -511,7 +511,7 @@ function AdminLogin() {
         notify('Administrator requires you to change password on first login.', 'warning');
       }
       
-      navigate('/admin/dashboard');
+      navigate('/wp-ctrl-8x4k/dashboard');
     } catch (err) {
       notify(err.message || '2FA Verification failed', 'error');
     } finally {
@@ -2549,7 +2549,7 @@ function AdminLayout() {
     document.title = 'WatchPay | Admin Console';
     document.documentElement.lang = 'en';
     if (!localStorage.getItem('paynex_access_token') || !localStorage.getItem('paynex_is_admin')) {
-      navigate('/admin/login');
+      navigate('/wp-ctrl-8x4k/login');
     }
   }, [navigate]);
 
@@ -2565,11 +2565,11 @@ function AdminLayout() {
   };
 
   const adminNavItems = [
-    { label: 'Dashboard', path: '/admin/dashboard', icon: <LayoutDashboard size={18} /> },
-    { label: 'Merchants (CRUD)', path: '/admin/merchants', icon: <Users size={18} /> },
-    { label: 'All Deposits', path: '/admin/deposits', icon: <ArrowDownLeft size={18} /> },
-    { label: 'All Withdrawals', path: '/admin/withdrawals', icon: <ArrowUpRight size={18} /> },
-    { label: 'Platform settings', path: '/admin/settings', icon: <Settings size={18} /> },
+    { label: 'Dashboard', path: '/wp-ctrl-8x4k/dashboard', icon: <LayoutDashboard size={18} /> },
+    { label: 'Merchants (CRUD)', path: '/wp-ctrl-8x4k/merchants', icon: <Users size={18} /> },
+    { label: 'All Deposits', path: '/wp-ctrl-8x4k/deposits', icon: <ArrowDownLeft size={18} /> },
+    { label: 'All Withdrawals', path: '/wp-ctrl-8x4k/withdrawals', icon: <ArrowUpRight size={18} /> },
+    { label: 'Platform settings', path: '/wp-ctrl-8x4k/settings', icon: <Settings size={18} /> },
   ];
 
   const renderSidebarContent = () => (
@@ -2738,7 +2738,7 @@ function AdminDashboard() {
           The server took too long to query the upstream payment processor (RSPay) or returned a gateway timeout error. Verify your RSPay API Credentials in Platform Settings.
         </p>
         <div className="pt-2 flex justify-center space-x-3">
-          <Link to="/admin/settings" className="bg-slate-800 hover:bg-slate-700 text-white text-xs px-4 py-2.5 rounded-xl font-semibold transition">
+          <Link to="/wp-ctrl-8x4k/settings" className="bg-slate-800 hover:bg-slate-700 text-white text-xs px-4 py-2.5 rounded-xl font-semibold transition">
             Go to Settings
           </Link>
           <button onClick={() => window.location.reload()} 
@@ -4154,9 +4154,9 @@ function AdminSettings() {
 // =====================================================================
 function App() {
   useEffect(() => {
-    // Support direct visits like /admin/login or /admin/dashboard without '#'
+    // Support direct visits like /wp-ctrl-8x4k/login without '#'
     const p = window.location.pathname;
-    if (p.startsWith('/admin') && (!window.location.hash || window.location.hash === '#/')) {
+    if (p.startsWith('/wp-ctrl-8x4k') && (!window.location.hash || window.location.hash === '#/')) {
       window.location.replace(`/#${p}`);
     }
   }, []);
@@ -4173,9 +4173,9 @@ function App() {
             <Route path="/merchant/login" element={<MerchantLogin />} />
             <Route path="/merchant/*" element={<MerchantLayout />} />
 
-            {/* Admin panel paths */}
-            <Route path="/admin/login" element={<AdminLogin />} />
-            <Route path="/admin/*" element={<AdminLayout />} />
+            {/* Private Admin panel paths (old /admin/* is hidden and redirects to merchant login) */}
+            <Route path="/wp-ctrl-8x4k/login" element={<AdminLogin />} />
+            <Route path="/wp-ctrl-8x4k/*" element={<AdminLayout />} />
             
             {/* Wildcard redirect */}
             <Route path="*" element={<Navigate to="/merchant/login" replace />} />
