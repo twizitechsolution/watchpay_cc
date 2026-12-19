@@ -921,6 +921,7 @@ function MerchantDashboard() {
   const [testOrder, setTestOrder] = useState(null); // stores { payUrl, merchantOrderId, orderId, amount }
   const [testStatus, setTestStatus] = useState(null); // 'PENDING', 'SUCCESS', 'FAILED', 'EXPIRED'
   const [isGenerating, setIsGenerating] = useState(false);
+  const { lang } = useLang();
 
   useEffect(() => {
     let intervalId = null;
@@ -1082,79 +1083,65 @@ function MerchantDashboard() {
           </div>
         </div>
 
-        {/* Test WatchPay Connection card */}
-        <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl text-white flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="flex items-center space-x-2">
-              <span className="text-[10px] font-semibold uppercase text-orange-400 tracking-widest bg-orange-950/60 border border-orange-900/50 px-2 py-0.5 rounded-md">WatchPay Test</span>
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+        {/* Orders Overview Card (replaces removed Test WatchPay Integration box) */}
+        <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="font-bold text-slate-800">{lang === 'zh' ? '订单统计概览' : 'Orders Overview'}</h3>
+              <span className="text-[11px] font-semibold text-orange-600 bg-orange-50 border border-orange-200 px-2.5 py-0.5 rounded-full">
+                {lang === 'zh' ? '实时' : 'Live'}
               </span>
             </div>
-            
-            <h3 className="text-base font-bold text-white flex items-center"><Activity size={16} className="mr-2 text-orange-500" /> Test WatchPay Integration</h3>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Verify your end-to-end payment gateway setup instantly. Generates a simulated checkout order to test real-time wallet credits.
-            </p>
-            
-            {/* Input field */}
-            <div className="space-y-1.5">
-              <label className="text-[9px] text-slate-400 uppercase font-medium">Amount (INR)</label>
-              <input type="number" value={testAmount} onChange={e => setTestAmount(e.target.value)}
-                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm font-semibold text-white font-mono focus:border-orange-500 focus:outline-none transition" />
-            </div>
 
-            <button onClick={handleGenerateTestLink} disabled={isGenerating}
-                    className="w-full bg-orange-500 hover:bg-orange-600 disabled:bg-orange-800 font-bold text-xs text-white py-3 rounded-xl shadow-lg transition flex items-center justify-center space-x-1.5">
-              {isGenerating ? <RefreshCw className="animate-spin" size={13} /> : <Activity className="animate-pulse" size={13} />}
-              <span>Generate Test Payment Link</span>
-            </button>
-
-            {testOrder && (
-              <div className="border-t border-slate-800/80 pt-4 space-y-3.5 text-xs">
-                <div className="bg-slate-950/80 rounded-xl p-3 border border-slate-850 space-y-1.5 font-mono">
-                  <div className="flex justify-between items-center text-[10px] text-slate-500">
-                    <span>ORDER ID:</span>
-                    <button onClick={() => { navigator.clipboard.writeText(testOrder.merchantOrderId); notify('Order ID copied!'); }} 
-                            className="text-orange-400 hover:underline">Copy</button>
+            {(() => {
+              const totalCount = recentDeposits.length;
+              const successCount = recentDeposits.filter(d => d.status === 'SUCCESS').length;
+              const pendingCount = recentDeposits.filter(d => d.status === 'PENDING').length;
+              const failedCount = recentDeposits.filter(d => d.status === 'FAILED').length;
+              const pct = (n) => totalCount > 0 ? Math.round((n / totalCount) * 100) : 0;
+              const rows = [
+                { label: lang === 'zh' ? '成功订单' : 'Successful Orders', count: successCount, bar: 'bg-emerald-500', text: 'text-emerald-600' },
+                { label: lang === 'zh' ? '处理中订单' : 'Pending Orders', count: pendingCount, bar: 'bg-amber-500', text: 'text-amber-600' },
+                { label: lang === 'zh' ? '失败/过期订单' : 'Failed / Expired', count: failedCount, bar: 'bg-red-500', text: 'text-red-600' },
+              ];
+              return (
+                <div className="space-y-4">
+                  <div className="flex items-end justify-between bg-slate-50 border border-slate-200 rounded-xl p-4">
+                    <div>
+                      <p className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider">{lang === 'zh' ? '近期总订单数' : 'Recent Total Orders'}</p>
+                      <p className="text-3xl font-extrabold text-slate-800 mt-1 tabular-nums">{totalCount}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[11px] text-slate-400 font-medium">{lang === 'zh' ? '成功率' : 'Success Rate'}</p>
+                      <p className="text-lg font-bold text-emerald-600 tabular-nums">{summary.success_rate}%</p>
+                    </div>
                   </div>
-                  <p className="text-white text-xs font-semibold">{testOrder.merchantOrderId}</p>
-                </div>
 
-                <a href={testOrder.payUrl} target="_blank" rel="noopener noreferrer"
-                   className="w-full bg-slate-850 hover:bg-slate-800 border border-slate-700 text-center font-bold text-xs text-orange-400 py-2.5 rounded-xl shadow-sm transition flex items-center justify-center space-x-1">
-                  <span>Open WatchPay Payment Page →</span>
-                </a>
-
-                <div className="flex items-center space-x-2 text-[10px] font-medium bg-slate-950/40 p-2.5 rounded-xl border border-slate-800/50">
-                  {testStatus === 'PENDING' && (
-                    <>
-                      <RefreshCw className="animate-spin text-amber-500" size={13} />
-                      <span className="text-amber-500 font-semibold">Status: ⏳ Waiting for payment...</span>
-                    </>
-                  )}
-                  {testStatus === 'SUCCESS' && (
-                    <>
-                      <CheckCircle className="text-green-500 animate-bounce" size={14} />
-                      <span className="text-green-400 font-semibold">Status: ✅ Payment received! +₹{testOrder.amount} added to wallet</span>
-                    </>
-                  )}
-                  {testStatus === 'FAILED' && (
-                    <>
-                      <AlertCircle className="text-red-500" size={14} />
-                      <span className="text-red-400 font-semibold">Status: ❌ Payment failed/cancelled.</span>
-                    </>
-                  )}
-                  {testStatus === 'EXPIRED' && (
-                    <>
-                      <AlertCircle className="text-slate-500" size={14} />
-                      <span className="text-slate-400 font-semibold">Status: ⏳ Test link expired.</span>
-                    </>
-                  )}
+                  <div className="space-y-3">
+                    {rows.map((r, i) => (
+                      <div key={i}>
+                        <div className="flex justify-between text-xs mb-1">
+                          <span className="font-medium text-slate-600">{r.label}</span>
+                          <span className={`font-bold tabular-nums ${r.text}`}>{r.count} ({pct(r.count)}%)</span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full transition-all ${r.bar}`} style={{ width: `${pct(r.count)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 mt-5 pt-4 border-t border-slate-100">
+            <Link to="/merchant/deposits" className="text-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs py-2.5 rounded-xl transition">
+              {lang === 'zh' ? '代收记录' : 'Deposit Orders'}
+            </Link>
+            <Link to="/merchant/withdraw" className="text-center bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs py-2.5 rounded-xl transition">
+              {lang === 'zh' ? '申请提现' : 'Request Payout'}
+            </Link>
           </div>
         </div>
       </div>
@@ -2083,7 +2070,7 @@ function MerchantAPIKeys() {
 }
 
 function MerchantIntegrationGuide() {
-  const [activeTab, setActiveTab] = useState('python');
+  const [activeTab, setActiveTab] = useState('spec');
   const { lang } = useLang();
   const origin = window.location.origin;
 
@@ -2378,10 +2365,111 @@ if (curl_errno($ch)) {
     print_r($resData);
 }
 curl_close($ch);
-?>`
+?>`,
+    spec: `============================================================
+WatchPay (watchpay.cc) 完整支付网关接入规范（可直接复制到新项目或 Antigravity）
+============================================================
+Base URL: ${origin}
+
+【1. 公共请求头 (所有接口必传)】
+Content-Type: application/json
+X-Api-Key: <您的 API Key>
+X-Api-Secret: <您的 API Secret>
+
+【2. SHA256 签名规则 (所有请求与回调通用)】
+1. 移除参数中的 sign 字段
+2. 过滤掉 null、空字符串 ''、'none'、'null'
+3. 剩余参数按 key 的 ASCII 升序排列
+4. 拼接为 k1=v1&k2=v2...&key=<API_SECRET>
+5. 计算 SHA256 哈希并转为小写 hex 字符串，写入 sign 字段
+
+【3. 接口列表】
+1) 创建代收订单 (Pay-in Create)
+   POST ${origin}/api/v1/pay/create
+   参数: merchant_order_id, amount, user_name, notify_url, redirect_url(可选), currency("INR"), ext(可选), sign
+   响应: { "order_id": "ORD_...", "gateway": "watchpay", "gateway_order_no": "...", "pay_url": "https://...", "amount": 200.0, "status": "PENDING" }
+   说明: 请将用户重定向至 pay_url 完成支付；禁止提前给用户加款，以异步回调为准。
+
+2) 查询代收订单 (Pay-in Query)
+   POST ${origin}/api/v1/pay/query
+   参数: merchant_order_id, sign
+
+3) 提交/绑定 UTR (Bind UTR)
+   POST ${origin}/api/v1/pay/bind-utr
+   参数: merchant_order_id, utr, sign
+
+4) 创建代付/提现订单 (Pay-out Create)
+   POST ${origin}/api/v1/payout/create
+   参数: merchant_order_id, amount, account_name, account_number, ifsc_code, notify_url, bank_code(可选), currency("INR"), ext(可选), sign
+   响应: { "order_id": "WD_...", "gateway": "watchpay", "gateway_order_no": "...", "status": "PROCESSING", "amount": 500.0 }
+
+5) 查询代付订单 (Pay-out Query)
+   POST ${origin}/api/v1/payout/query
+   参数: merchant_order_id, sign
+
+【4. 异步回调通知 (Webhook -> 您的 notify_url)】
+方式: POST application/json
+代收回调字段: merchant_order_id, platform_order_id, amount, actual_amount, currency, status("SUCCESS"/"FAILED"), utr, ext, timestamp, sign
+代付回调字段: merchant_order_id, platform_order_id, amount, currency, status("SUCCESS"/"FAILED"), utr, fail_reason, ext, timestamp, sign
+安全要求:
+- 必须使用您的 API_SECRET 重新计算并校验 sign（不一致返回 HTTP 400）
+- 必须使用数据库事务/唯一订单号防重复加款 (idempotency)
+- 处理成功后返回 HTTP 200 纯文本: success`
   };
 
   const codes = lang === 'zh' ? codesZh : codesEn;
+
+  // Add English full integration spec tab
+  codesEn.spec = `============================================================
+WatchPay (watchpay.cc) Complete Payment Gateway Integration Spec
+(Ready to paste directly into another project or Antigravity)
+============================================================
+Base URL: ${origin}
+
+[1. Required Request Headers (ALL endpoints)]
+Content-Type: application/json
+X-Api-Key: <YOUR_API_KEY>
+X-Api-Secret: <YOUR_API_SECRET>
+
+[2. Exact SHA256 Signature Algorithm (Requests & Webhooks)]
+1. Remove the 'sign' key from parameters
+2. Exclude null, empty string '', 'none', and 'null' values
+3. Sort remaining keys alphabetically (ASCII ascending)
+4. Join as key1=value1&key2=value2...&key=<API_SECRET>
+5. Compute SHA256 hash and convert to lowercase hex -> assign to 'sign'
+
+[3. All Available Endpoints]
+1) Create Deposit / Pay-in Order
+   POST ${origin}/api/v1/pay/create
+   Body: { merchant_order_id, amount, user_name, notify_url, redirect_url (optional), currency ("INR"), ext (optional), sign }
+   Response (201): { "order_id": "ORD_...", "gateway": "watchpay", "gateway_order_no": "...", "pay_url": "https://...", "amount": 200.0, "status": "PENDING" }
+   Note: Redirect the customer to pay_url. Never credit wallet until verified by webhook/query.
+
+2) Query Deposit Order Status
+   POST ${origin}/api/v1/pay/query
+   Body: { merchant_order_id, sign }
+
+3) Bind / Submit UTR for Pending Deposit
+   POST ${origin}/api/v1/pay/bind-utr
+   Body: { merchant_order_id, utr, sign }
+
+4) Create Withdrawal / Pay-out Order
+   POST ${origin}/api/v1/payout/create
+   Body: { merchant_order_id, amount, account_name, account_number, ifsc_code, notify_url, bank_code (optional), currency ("INR"), ext (optional), sign }
+   Response (201): { "order_id": "WD_...", "gateway": "watchpay", "gateway_order_no": "...", "status": "PROCESSING", "amount": 500.0 }
+
+5) Query Withdrawal Order Status
+   POST ${origin}/api/v1/payout/query
+   Body: { merchant_order_id, sign }
+
+[4. Outbound Webhook Callback (WatchPay -> Your notify_url)]
+Method: POST application/json
+Deposit payload: { merchant_order_id, platform_order_id, amount, actual_amount, currency, status ("SUCCESS"|"FAILED"), utr, ext, timestamp, sign }
+Payout payload:  { merchant_order_id, platform_order_id, amount, currency, status ("SUCCESS"|"FAILED"), utr, fail_reason, ext, timestamp, sign }
+Security Requirements:
+- Strictly verify 'sign' using your API_SECRET (reject invalid sign with HTTP 400)
+- Enforce atomic DB idempotency so duplicate callbacks never double-credit
+- Return exact HTTP 200 plain-text body: success`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(codes[activeTab]);
@@ -2390,7 +2478,7 @@ curl_close($ch);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm space-y-6">
+      <div className="bg-white border border-slate-200 p-4 sm:p-6 rounded-2xl shadow-sm space-y-5">
         <div>
           <h3 className="font-bold text-slate-800 text-lg mb-1.5">Developer Integration Guide</h3>
           <p className="text-xs text-slate-400 leading-relaxed">
@@ -2399,29 +2487,57 @@ curl_close($ch);
         </div>
 
         {/* Tabs selector */}
-        <div className="border-b border-slate-200 flex justify-between items-center bg-slate-50 px-4 py-2 rounded-xl">
-          <div className="flex space-x-2">
-            {['python', 'curl', 'js', 'php'].map((tab) => (
+        <div className="border-b border-slate-200 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50 px-3 sm:px-4 py-2 rounded-xl">
+          <div className="flex flex-wrap gap-1.5">
+            {['spec', 'python', 'curl', 'js', 'php'].map((tab) => (
               <button key={tab} onClick={() => setActiveTab(tab)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg capitalize transition ${
-                        activeTab === tab ? 'bg-orange-500 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100'
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                        activeTab === tab ? 'bg-orange-500 text-white shadow-md' : 'text-slate-600 hover:bg-slate-200/70'
                       }`}>
-                {tab === 'js' ? 'Node.js' : tab === 'php' ? 'PHP' : tab}
+                {tab === 'spec'
+                  ? (lang === 'zh' ? '完整对接文档' : 'Full Spec / Prompt')
+                  : tab === 'js'
+                    ? (lang === 'zh' ? '节点脚本' : 'Node.js')
+                    : tab === 'php'
+                      ? (lang === 'zh' ? '网页后端' : 'PHP')
+                      : tab === 'python'
+                        ? (lang === 'zh' ? '派森接口' : 'Python')
+                        : (lang === 'zh' ? '命令行请求' : 'cURL')}
               </button>
             ))}
           </div>
           
           <button onClick={handleCopy}
-                  className="flex items-center space-x-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs px-3 py-1.5 rounded-lg shadow-sm font-semibold transition">
+                  className="flex items-center justify-center space-x-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs px-3 py-1.5 rounded-lg shadow-sm font-semibold transition cursor-pointer flex-shrink-0">
             <Copy size={13} />
-            <span>Copy Template</span>
+            <span>{lang === 'zh' ? '复制全部内容' : 'Copy Template'}</span>
           </button>
         </div>
 
-        {/* Code display */}
-        <pre className="bg-slate-900 text-green-400 p-5 rounded-2xl font-mono text-xs leading-relaxed overflow-x-auto border border-slate-800 shadow-inner max-h-[480px]">
+        {/* Code / Spec display */}
+        <pre className="bg-slate-900 text-green-400 p-4 sm:p-5 rounded-2xl font-mono text-[11px] sm:text-xs leading-relaxed overflow-x-auto border border-slate-800 shadow-inner max-h-[540px] whitespace-pre-wrap break-words">
           {codes[activeTab]}
         </pre>
+
+        {/* Quick Endpoints Summary Table */}
+        <div className="border border-slate-200 rounded-xl overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-2.5">{lang === 'zh' ? '功能' : 'Feature'}</th>
+                <th className="px-4 py-2.5">{lang === 'zh' ? '接口地址' : 'Endpoint'}</th>
+                <th className="px-4 py-2.5">{lang === 'zh' ? '方式' : 'Method'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+              <tr><td className="px-4 py-2 font-sans font-medium text-slate-700">{lang === 'zh' ? '创建代收' : 'Create Deposit'}</td><td className="px-4 py-2 text-indigo-600">/api/v1/pay/create</td><td className="px-4 py-2 font-bold text-emerald-600">POST</td></tr>
+              <tr><td className="px-4 py-2 font-sans font-medium text-slate-700">{lang === 'zh' ? '查询代收' : 'Query Deposit'}</td><td className="px-4 py-2 text-indigo-600">/api/v1/pay/query</td><td className="px-4 py-2 font-bold text-emerald-600">POST</td></tr>
+              <tr><td className="px-4 py-2 font-sans font-medium text-slate-700">{lang === 'zh' ? '绑定流水号' : 'Bind UTR'}</td><td className="px-4 py-2 text-indigo-600">/api/v1/pay/bind-utr</td><td className="px-4 py-2 font-bold text-emerald-600">POST</td></tr>
+              <tr><td className="px-4 py-2 font-sans font-medium text-slate-700">{lang === 'zh' ? '创建代付' : 'Create Payout'}</td><td className="px-4 py-2 text-indigo-600">/api/v1/payout/create</td><td className="px-4 py-2 font-bold text-emerald-600">POST</td></tr>
+              <tr><td className="px-4 py-2 font-sans font-medium text-slate-700">{lang === 'zh' ? '查询代付' : 'Query Payout'}</td><td className="px-4 py-2 text-indigo-600">/api/v1/payout/query</td><td className="px-4 py-2 font-bold text-emerald-600">POST</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
