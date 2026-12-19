@@ -14,7 +14,7 @@ from rest_framework import status, viewsets, generics
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
-from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.decorators import api_view, permission_classes, authentication_classes, action
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import PlatformConfig, Merchant, DepositOrder, WithdrawalOrder, WebhookLog
@@ -1134,6 +1134,94 @@ class MerchantViewSet(viewsets.ModelViewSet):
         merchant.is_active = False
         merchant.save()
         return Response({"message": "Merchant deactivated successfully"})
+
+    @action(detail=True, methods=['post'], url_path='adjust-balance')
+    def adjust_balance(self, request, pk=None):
+        """
+        Atomically CREDIT (+) or DEBIT (-) a merchant's wallet_balance and record
+        an immutable MerchantBalanceLog audit entry.
+        """
+        from .models import MerchantBalanceLog
+
+        action_type = str(request.data.get('action', '')).strip().upper()
+        amount_raw = request.data.get('amount')
+        note = str(request.data.get('note', '')).strip()
+
+        if action_type not in ('CREDIT', 'DEBIT'):
+            return Response({"error": "Action must be CREDIT or DEBIT"}, status=400)
+
+        try:
+            amount = Decimal(str(amount_raw))
+            if amount <= 0:
+                raise ValueError()
+        except Exception:
+            return Response({"error": "Amount must be a positive number"}, status=400)
+
+        with transaction.atomic():
+            merchant = Merchant.objects.select_for_update().get(pk=self.get_object().pk)
+            before = merchant.wallet_balance
+
+            if action_type == 'DEBIT':
+                if before < amount:
+                    return Response(
+                        {"error": f"Insufficient wallet balance ({before:.2f} INR) to deduct {amount:.2f} INR"},
+                        status=400,
+                    )
+                after = before - amount
+            else:
+                after = before + amount
+
+            merchant.wallet_balance = after
+            merchant.save(update_fields=['wallet_balance', 'updated_at'])
+
+            log = MerchantBalanceLog.objects.create(
+                merchant=merchant,
+                admin_user=request.user if request.user.is_authenticated else None,
+                action=action_type,
+                amount=amount,
+                balance_before=before,
+                balance_after=after,
+                note=note or f"Manual {action_type.lower()} by admin",
+            )
+
+        return Response({
+            "message": f"Wallet balance updated ({action_type} {amount:.2f} INR)",
+            "merchant_id": merchant.merchant_id,
+            "wallet_balance": float(after),
+            "log": {
+                "id": str(log.id),
+                "action": log.action,
+                "amount": float(log.amount),
+                "balance_before": float(log.balance_before),
+                "balance_after": float(log.balance_after),
+                "note": log.note,
+                "admin": log.admin_user.username if log.admin_user else "admin",
+                "created_at": log.created_at.isoformat(),
+            },
+        })
+
+    @action(detail=True, methods=['get'], url_path='balance-logs')
+    def balance_logs(self, request, pk=None):
+        """
+        Returns the full wallet balance adjustment log for a merchant (newest first).
+        """
+        from .models import MerchantBalanceLog
+        merchant = self.get_object()
+        logs = MerchantBalanceLog.objects.filter(merchant=merchant).select_related('admin_user')[:100]
+        data = [
+            {
+                "id": str(l.id),
+                "action": l.action,
+                "amount": float(l.amount),
+                "balance_before": float(l.balance_before),
+                "balance_after": float(l.balance_after),
+                "note": l.note or "",
+                "admin": l.admin_user.username if l.admin_user else "admin",
+                "created_at": l.created_at.isoformat(),
+            }
+            for l in logs
+        ]
+        return Response({"merchant_id": merchant.merchant_id, "merchant_name": merchant.name, "wallet_balance": float(merchant.wallet_balance), "logs": data})
 
 
 class AdminDepositsListView(generics.ListAPIView):

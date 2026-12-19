@@ -33,7 +33,9 @@ import {
   Sliders,
   DollarSign,
   Activity,
-  Globe
+  Globe,
+  Pencil,
+  History
 } from 'lucide-react';
 import { 
   AreaChart, 
@@ -2881,6 +2883,58 @@ function AdminMerchants() {
   const [securityResetPass, setSecurityResetPass] = useState('');
   const [securityForcePassChange, setSecurityForcePassChange] = useState(true);
   const [securityLoading, setSecurityLoading] = useState(false);
+
+  // Wallet Balance Adjust & Log Modal States
+  const [balanceMerchant, setBalanceMerchant] = useState(null);
+  const [balanceAction, setBalanceAction] = useState('CREDIT');
+  const [balanceAmount, setBalanceAmount] = useState('');
+  const [balanceNote, setBalanceNote] = useState('');
+  const [balanceLoading, setBalanceLoading] = useState(false);
+
+  const [logMerchant, setLogMerchant] = useState(null);
+  const [balanceLogs, setBalanceLogs] = useState([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+
+  const handleOpenBalanceModal = (item) => {
+    setBalanceMerchant(item);
+    setBalanceAction('CREDIT');
+    setBalanceAmount('');
+    setBalanceNote('');
+  };
+
+  const handleAdjustBalance = async (e) => {
+    e.preventDefault();
+    if (!balanceMerchant) return;
+    setBalanceLoading(true);
+    try {
+      const res = await api.post(`/admin-api/merchants/${balanceMerchant.id}/adjust-balance/`, {
+        action: balanceAction,
+        amount: balanceAmount,
+        note: balanceNote,
+      });
+      notify(res.message || 'Wallet balance updated!');
+      setBalanceMerchant(null);
+      fetchMerchants();
+    } catch (err) {
+      notify(err.message || 'Failed to update wallet balance', 'error');
+    } finally {
+      setBalanceLoading(false);
+    }
+  };
+
+  const handleOpenBalanceLogs = async (item) => {
+    setLogMerchant(item);
+    setBalanceLogs([]);
+    setLogsLoading(true);
+    try {
+      const res = await api.get(`/admin-api/merchants/${item.id}/balance-logs/`);
+      setBalanceLogs(res.logs || []);
+    } catch (err) {
+      notify(err.message || 'Failed to load balance logs', 'error');
+    } finally {
+      setLogsLoading(false);
+    }
+  };
   
   // Form fields
   const [name, setName] = useState('');
@@ -3079,7 +3133,27 @@ function AdminMerchants() {
                     <td className="px-6 py-4 font-bold text-slate-800">{item.name}</td>
                     <td className="px-6 py-4 font-semibold font-mono text-xs text-indigo-600">{item.merchant_id}</td>
                     <td className="px-6 py-4 text-slate-600">{item.email}</td>
-                    <td className="px-6 py-4 font-bold text-slate-800">{parseFloat(item.wallet_balance).toFixed(2)} INR</td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center space-x-2">
+                        <span className="font-bold text-slate-800">{parseFloat(item.wallet_balance).toFixed(2)} INR</span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBalanceModal(item)}
+                          title="Add / Deduct Wallet Balance"
+                          className="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200 transition cursor-pointer"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBalanceLogs(item)}
+                          title="View Balance Adjustment Log"
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 transition cursor-pointer"
+                        >
+                          <History size={13} />
+                        </button>
+                      </div>
+                    </td>
                     <td className="px-6 py-4 font-semibold text-slate-500">{parseFloat(item.pending_balance).toFixed(2)} INR</td>
                     <td className="px-6 py-4 font-semibold text-slate-600">{parseFloat(item.deposit_fee_percent || 7.5).toFixed(2)}%</td>
                     <td className="px-6 py-4 font-semibold text-slate-600">{parseFloat(item.withdrawal_fee_percent || 7.5).toFixed(2)}%</td>
@@ -3329,6 +3403,184 @@ function AdminMerchants() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Wallet Balance Adjust Modal (Pencil Icon) */}
+      {balanceMerchant && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-800">Adjust Wallet Balance</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{balanceMerchant.name} ({balanceMerchant.merchant_id})</p>
+              </div>
+              <button onClick={() => setBalanceMerchant(null)} className="text-slate-400 hover:text-slate-600 text-lg font-bold">×</button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-4 flex justify-between items-center text-xs">
+              <span className="text-slate-500 font-semibold">Current Balance</span>
+              <span className="font-bold text-slate-800 font-mono text-sm">{parseFloat(balanceMerchant.wallet_balance).toFixed(2)} INR</span>
+            </div>
+
+            <form onSubmit={handleAdjustBalance} className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBalanceAction('CREDIT')}
+                  className={`py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    balanceAction === 'CREDIT'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  + Add (Credit)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBalanceAction('DEBIT')}
+                  className={`py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    balanceAction === 'DEBIT'
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  - Deduct (Debit)
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Amount (INR)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={balanceAmount}
+                  onChange={e => setBalanceAmount(e.target.value)}
+                  placeholder="e.g. 5000.00"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3.5 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              {balanceAmount && !isNaN(parseFloat(balanceAmount)) && parseFloat(balanceAmount) > 0 && (
+                <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-2.5 flex justify-between items-center text-xs">
+                  <span className="text-indigo-700 font-semibold">New Balance Preview</span>
+                  <span className="font-bold font-mono text-indigo-800">
+                    {(
+                      parseFloat(balanceMerchant.wallet_balance) +
+                      (balanceAction === 'CREDIT' ? parseFloat(balanceAmount) : -parseFloat(balanceAmount))
+                    ).toFixed(2)} INR
+                  </span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Note / Reason (Saved in Log)</label>
+                <input
+                  type="text"
+                  value={balanceNote}
+                  onChange={e => setBalanceNote(e.target.value)}
+                  placeholder="e.g. Manual settlement top-up / correction"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3.5 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="flex space-x-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBalanceMerchant(null)}
+                  disabled={balanceLoading}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl text-xs transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={balanceLoading}
+                  className={`flex-1 text-white font-bold py-2.5 rounded-xl text-xs transition ${
+                    balanceAction === 'CREDIT' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
+                  } disabled:opacity-50`}
+                >
+                  {balanceLoading ? 'Updating...' : balanceAction === 'CREDIT' ? 'Credit Balance' : 'Debit Balance'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Balance Adjustment Log Modal (History Icon) */}
+      {logMerchant && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between mb-4 flex-shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-slate-800">Wallet Balance Adjustment Log</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {logMerchant.name} ({logMerchant.merchant_id}) — Current: <strong className="font-mono text-slate-700">{parseFloat(logMerchant.wallet_balance).toFixed(2)} INR</strong>
+                </p>
+              </div>
+              <button onClick={() => setLogMerchant(null)} className="text-slate-400 hover:text-slate-600 text-lg font-bold">×</button>
+            </div>
+
+            <div className="overflow-auto flex-grow border border-slate-200 rounded-xl">
+              {logsLoading ? (
+                <div className="flex items-center justify-center py-12">
+                  <RefreshCw className="animate-spin text-indigo-600" size={24} />
+                </div>
+              ) : balanceLogs.length === 0 ? (
+                <div className="text-center py-12 text-xs text-slate-400">No balance adjustments recorded yet.</div>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0">
+                    <tr>
+                      <th className="px-4 py-3">Date & Time</th>
+                      <th className="px-4 py-3">Type</th>
+                      <th className="px-4 py-3">Amount</th>
+                      <th className="px-4 py-3">Before → After</th>
+                      <th className="px-4 py-3">Admin</th>
+                      <th className="px-4 py-3">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {balanceLogs.map((l) => (
+                      <tr key={l.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 whitespace-nowrap text-slate-500 font-mono text-[11px]">
+                          {new Date(l.created_at).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                            l.action === 'CREDIT' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'
+                          }`}>
+                            {l.action === 'CREDIT' ? '+ CREDIT' : '- DEBIT'}
+                          </span>
+                        </td>
+                        <td className={`px-4 py-3 font-bold font-mono whitespace-nowrap ${l.action === 'CREDIT' ? 'text-emerald-700' : 'text-red-600'}`}>
+                          {l.action === 'CREDIT' ? '+' : '-'}{l.amount.toFixed(2)} INR
+                        </td>
+                        <td className="px-4 py-3 font-mono whitespace-nowrap text-slate-600">
+                          {l.balance_before.toFixed(2)} → <strong className="text-slate-800">{l.balance_after.toFixed(2)}</strong>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600 font-semibold">{l.admin}</td>
+                        <td className="px-4 py-3 text-slate-500">{l.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-4 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setLogMerchant(null)}
+                className="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-5 py-2.5 rounded-xl text-xs transition"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

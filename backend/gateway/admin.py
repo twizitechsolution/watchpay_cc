@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import PlatformConfig, Merchant, DepositOrder, WithdrawalOrder, WebhookLog
+from .models import PlatformConfig, Merchant, DepositOrder, WithdrawalOrder, WebhookLog, MerchantBalanceLog
 
 
 @admin.register(PlatformConfig)
@@ -40,3 +40,11 @@ class WebhookLogAdmin(admin.ModelAdmin):
     list_display = ('direction', 'order_type', 'created_at')
     list_filter = ('direction', 'order_type', 'created_at')
     readonly_fields = ('direction', 'order_type', 'payload', 'response_sent', 'created_at')
+
+
+@admin.register(MerchantBalanceLog)
+class MerchantBalanceLogAdmin(admin.ModelAdmin):
+    list_display = ('merchant', 'action', 'amount', 'balance_before', 'balance_after', 'admin_user', 'created_at')
+    list_filter = ('action', 'created_at')
+    search_fields = ('merchant__name', 'merchant__merchant_id', 'note')
+    readonly_fields = ('merchant', 'admin_user', 'action', 'amount', 'balance_before', 'balance_after', 'note', 'created_at')

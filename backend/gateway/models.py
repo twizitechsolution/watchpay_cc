@@ -251,3 +251,29 @@ class SecurityAuditLog(models.Model):
     def __str__(self):
         return f"{self.action} - {self.user.username if self.user else 'Anonymous'} ({self.created_at})"
 
+
+class MerchantBalanceLog(models.Model):
+    """
+    Audit log for every manual wallet balance adjustment (CREDIT / DEBIT) made by Admin.
+    """
+    ACTION_CHOICES = (
+        ('CREDIT', 'CREDIT'),
+        ('DEBIT', 'DEBIT'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    merchant = models.ForeignKey(Merchant, on_delete=models.CASCADE, related_name='balance_logs')
+    admin_user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='merchant_balance_adjustments')
+    action = models.CharField(max_length=16, choices=ACTION_CHOICES)
+    amount = models.DecimalField(max_digits=18, decimal_places=4)
+    balance_before = models.DecimalField(max_digits=18, decimal_places=4)
+    balance_after = models.DecimalField(max_digits=18, decimal_places=4)
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.merchant.merchant_id} {self.action} {self.amount} ({self.created_at})"
+
