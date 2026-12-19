@@ -207,7 +207,7 @@ function LandingPage() {
               <Activity size={20} />
             </div>
             <h3 className="text-lg font-bold mb-2">Sandbox Simulator</h3>
-            <p className="text-slate-400 text-sm">Equipped with a built-in mock RSPay simulation backend and interactive checkout page. Test integrations flawlessly.</p>
+            <p className="text-slate-400 text-sm">Equipped with a built-in mock WatchPay simulation backend and interactive checkout page. Test integrations flawlessly.</p>
           </div>
         </div>
       </main>
@@ -1080,7 +1080,7 @@ function MerchantDashboard() {
           </div>
         </div>
 
-        {/* Test RSPay Connection card */}
+        {/* Test WatchPay Connection card */}
         <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl text-white flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-center space-x-2">
@@ -1122,7 +1122,7 @@ function MerchantDashboard() {
 
                 <a href={testOrder.payUrl} target="_blank" rel="noopener noreferrer"
                    className="w-full bg-slate-850 hover:bg-slate-800 border border-slate-700 text-center font-bold text-xs text-orange-400 py-2.5 rounded-xl shadow-sm transition flex items-center justify-center space-x-1">
-                  <span>Open RSPay Payment Page →</span>
+                  <span>Open WatchPay Payment Page →</span>
                 </a>
 
                 <div className="flex items-center space-x-2 text-[10px] font-medium bg-slate-950/40 p-2.5 rounded-xl border border-slate-800/50">
@@ -2735,7 +2735,7 @@ function AdminDashboard() {
         </div>
         <h4 className="font-bold text-slate-800 text-lg">Unable to Load Platform Statistics</h4>
         <p className="text-xs text-slate-400 leading-relaxed max-w-sm mx-auto">
-          The server took too long to query the upstream payment processor (RSPay) or returned a gateway timeout error. Verify your RSPay API Credentials in Platform Settings.
+          The server took too long to query the upstream payment processor (WatchPay) or returned a gateway timeout error. Verify your WatchPay API Credentials in Platform Settings.
         </p>
         <div className="pt-2 flex justify-center space-x-3">
           <Link to="/wp-ctrl-8x4k/settings" className="bg-slate-800 hover:bg-slate-700 text-white text-xs px-4 py-2.5 rounded-xl font-semibold transition">
@@ -2782,7 +2782,7 @@ function AdminDashboard() {
       {/* Upstream processor status card */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 space-y-3 md:space-y-0">
-          <h3 className="font-bold text-slate-800">Upstream Processor (RSPay) Live Balance Monitor</h3>
+          <h3 className="font-bold text-slate-800">Upstream Processor (WatchPay) Live Balance Monitor</h3>
           <button onClick={runDiagnostics} disabled={testingConn}
                   className="bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl flex items-center space-x-2 transition shadow-lg shadow-orange-500/10">
             <Activity size={14} className={testingConn ? "animate-pulse" : ""} />
@@ -2792,17 +2792,17 @@ function AdminDashboard() {
         
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4">
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-4.5">
-            <span className="text-xs text-slate-400 uppercase font-medium">Available Amount (RSPay)</span>
+            <span className="text-xs text-slate-400 uppercase font-medium">Available Amount (WatchPay)</span>
             <p className="text-xl font-bold text-slate-800 mt-1">{stats.rspay_balance.available.toFixed(2)} INR</p>
           </div>
 
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-4.5">
-            <span className="text-xs text-slate-400 uppercase font-medium">Pending Amount (RSPay)</span>
+            <span className="text-xs text-slate-400 uppercase font-medium">Pending Amount (WatchPay)</span>
             <p className="text-xl font-bold text-slate-800 mt-1">{stats.rspay_balance.pending.toFixed(2)} INR</p>
           </div>
 
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-4.5">
-            <span className="text-xs text-slate-400 uppercase font-medium">Total Balance (RSPay)</span>
+            <span className="text-xs text-slate-400 uppercase font-medium">Total Balance (WatchPay)</span>
             <p className="text-xl font-bold text-slate-800 mt-1">{stats.rspay_balance.total.toFixed(2)} INR</p>
           </div>
         </div>
@@ -3125,13 +3125,13 @@ function AdminMerchants() {
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1.5">Company Name</label>
                   <input type="text" value={name} onChange={e => setName(e.target.value)} required
-                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. RSPay Client Inc." />
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. WatchPay Client Inc." />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1.5">Email Address</label>
                   <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
-                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. admin@rspayclient.com" />
+                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 transition" placeholder="e.g. admin@watchpayclient.com" />
                 </div>
               </div>
 

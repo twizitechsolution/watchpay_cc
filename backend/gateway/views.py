@@ -1099,13 +1099,16 @@ class AdminDashboardStatsView(APIView):
                     "gateway": "WatchPay",
                 }
             else:
+                err_detail = res.get('errorMsg') or res.get('tradeMsg') or 'Unable to query WatchPay balance'
+                if not config.watchpay_payout_key:
+                    err_detail = f"{err_detail} — WatchPay Payout Secret Key (watchpay_payout_key) is not set in Platform Settings. Balance & payout APIs require the separate Payout Key."
                 rspay_bal = {
                     "available": 0.00,
                     "pending": 0.00,
                     "total": 0.00,
                     "mode": "WatchPay Live",
                     "gateway": "WatchPay",
-                    "error": res.get('tradeMsg') or 'Unable to query WatchPay balance',
+                    "error": err_detail,
                 }
 
         return Response({
@@ -1243,7 +1246,10 @@ class AdminRSPayBalanceView(APIView):
                 "mode": "WatchPay Live",
                 "gateway": "WatchPay",
             })
-        return Response({"error": res.get('tradeMsg') or 'WatchPay balance query failed'}, status=400)
+        err_detail = res.get('errorMsg') or res.get('tradeMsg') or 'WatchPay balance query failed'
+        if not config.watchpay_payout_key:
+            err_detail = f"{err_detail} — Please set WatchPay Payout Secret Key in Platform Settings."
+        return Response({"error": err_detail}, status=400)
 
 
 import socket
