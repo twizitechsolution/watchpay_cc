@@ -6,6 +6,7 @@ from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.clickjacking import xframe_options_exempt
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 
@@ -365,11 +366,12 @@ def watchpay_payout_notify_webhook(request):
 # 2. RETURN URL (page_url) — IFRAME BREAKOUT & REAL STATUS CHECK
 # =====================================================================
 
+@xframe_options_exempt
 def watchpay_pay_return_page(request):
     """
     User return page after WatchPay checkout: /pay_return.php?order=<mch_order_no>
-    Includes iOS Safari iframe breakout script and real server-side status check.
-    Never blindly shows 'Payment Successful!'.
+    Exempt from X-Frame-Options so WatchPay's iframe can load it and run the
+    iOS Safari iframe-breakout script cleanly.
     """
     order_no = (request.GET.get('order') or '').strip()
     order = DepositOrder.objects.filter(platform_order_id=order_no).first() if order_no else None
@@ -382,7 +384,7 @@ def watchpay_pay_return_page(request):
 
     if order:
         amount_display = f"₹{order.amount:.2f}"
-        redirect_url = order.merchant.redirect_url or '/merchant/deposits'
+        redirect_url = order.merchant.redirect_url or '/#/merchant/deposits'
 
         # If still pending, perform one quick server-side query to WatchPay (2.5s timeout)
         if order.status == 'PENDING':
