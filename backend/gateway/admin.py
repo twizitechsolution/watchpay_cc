@@ -13,8 +13,8 @@ class PlatformConfigAdmin(admin.ModelAdmin):
 
 @admin.register(Merchant)
 class MerchantAdmin(admin.ModelAdmin):
-    list_display = ('name', 'merchant_id', 'email', 'wallet_balance', 'pending_balance', 'is_active', 'created_at')
-    list_filter = ('is_active', 'created_at')
+    list_display = ('name', 'merchant_id', 'email', 'wallet_balance', 'pending_balance', 'is_active', 'is_red_flagged', 'created_at')
+    list_filter = ('is_active', 'is_red_flagged', 'created_at')
     search_fields = ('name', 'merchant_id', 'email')
     readonly_fields = ('merchant_id', 'api_key', 'api_secret')
 

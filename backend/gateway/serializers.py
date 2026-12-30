@@ -34,7 +34,7 @@ class MerchantSerializer(serializers.ModelSerializer):
             'id', 'user', 'name', 'email', 'phone', 
             'merchant_id', 'api_key', 'api_secret', 
             'wallet_balance', 'pending_balance', 
-            'is_active', 'notify_url', 'redirect_url', 
+            'is_active', 'is_red_flagged', 'notify_url', 'redirect_url', 
             'ip_whitelist', 'deposit_fee_percent', 'withdrawal_fee_percent',
             'created_at', 'updated_at'
         ]
@@ -85,6 +85,7 @@ class DepositOrderSerializer(serializers.ModelSerializer):
 class WithdrawalOrderSerializer(serializers.ModelSerializer):
     merchant_name = serializers.CharField(source='merchant.name', read_only=True)
     merchant_code = serializers.CharField(source='merchant.merchant_id', read_only=True)
+    merchant_is_red_flagged = serializers.BooleanField(source='merchant.is_red_flagged', read_only=True)
 
     class Meta:
         model = WithdrawalOrder

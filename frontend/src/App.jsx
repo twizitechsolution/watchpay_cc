@@ -35,7 +35,8 @@ import {
   Activity,
   Globe,
   Pencil,
-  History
+  History,
+  Flag
 } from 'lucide-react';
 import { 
   AreaChart, 
@@ -3144,6 +3145,16 @@ function AdminMerchants() {
     }
   };
 
+  const handleToggleRedFlag = async (item) => {
+    try {
+      const res = await api.post(`/admin-api/merchants/${item.id}/toggle-red-flag/`, {});
+      notify(res.message || 'Red flag status updated.', res.is_red_flagged ? 'warning' : 'success');
+      fetchMerchants();
+    } catch (err) {
+      notify(err.message || 'Failed to toggle red flag', 'error');
+    }
+  };
+
   const handleAddMerchant = async (e) => {
     e.preventDefault();
     try {
@@ -3278,19 +3289,20 @@ function AdminMerchants() {
                 <th className="px-6 py-4 font-semibold">Deposit Fee</th>
                 <th className="px-6 py-4 font-semibold">Withdraw Fee</th>
                 <th className="px-6 py-4 font-semibold">Active Status</th>
+                <th className="px-6 py-4 font-semibold">Red Flag</th>
                 <th className="px-6 py-4 font-semibold">API Credentials</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="text-center py-8">
+                  <td colSpan={10} className="text-center py-8">
                     <RefreshCw className="animate-spin text-indigo-600 inline mr-2" size={18} /> Loading merchants...
                   </td>
                 </tr>
               ) : merchants.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="text-center py-8 text-slate-400">No merchants created yet.</td>
+                  <td colSpan={10} className="text-center py-8 text-slate-400">No merchants created yet.</td>
                 </tr>
               ) : (
                 merchants.map((item, idx) => (
@@ -3328,6 +3340,21 @@ function AdminMerchants() {
                                 item.is_active ? 'bg-green-50 hover:bg-green-100 text-green-700 border-green-200' : 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200'
                               }`}>
                         {item.is_active ? 'ACTIVE' : 'DEACTIVATED'}
+                      </button>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRedFlag(item)}
+                        title={item.is_red_flagged ? 'Click to remove Red Flag (auto-process withdrawals)' : 'Click to Red Flag (hold withdrawals for manual PROCEED)'}
+                        className={`inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer ${
+                          item.is_red_flagged
+                            ? 'bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-sm'
+                            : 'bg-slate-50 hover:bg-red-50 text-slate-500 hover:text-red-600 border-slate-200 hover:border-red-200'
+                        }`}
+                      >
+                        <Flag size={12} />
+                        <span>{item.is_red_flagged ? 'RED FLAGGED' : 'FLAG'}</span>
                       </button>
                     </td>
                     <td className="px-6 py-4 space-x-2 whitespace-nowrap">
@@ -4077,6 +4104,24 @@ function AdminWithdrawals() {
 
   // Filters Collapsed State
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [proceedingId, setProceedingId] = useState(null);
+
+  const handleProceedWithdrawal = async (item) => {
+    if (!window.confirm(`Proceed withdrawal ${item.platform_order_id} (${parseFloat(item.amount).toFixed(2)} ${item.currency}) to WatchPay?`)) {
+      return;
+    }
+    setProceedingId(item.id);
+    try {
+      const res = await api.post(`/admin-api/transactions/withdrawals/${item.id}/proceed/`, {});
+      notify(res.message || 'Withdrawal proceeded to WatchPay!');
+      fetchAll();
+    } catch (err) {
+      notify(err.message || 'Failed to proceed withdrawal', 'error');
+      fetchAll();
+    } finally {
+      setProceedingId(null);
+    }
+  };
 
   const fetchMerchants = async () => {
     try {
@@ -4277,18 +4322,19 @@ function AdminWithdrawals() {
                 <th className="px-6 py-4 font-semibold">Status</th>
                 <th className="px-6 py-4 font-semibold">UTR</th>
                 <th className="px-6 py-4 font-semibold">Date & Time</th>
+                <th className="px-6 py-4 font-semibold text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="text-center py-8">
+                  <td colSpan={10} className="text-center py-8">
                     <RefreshCw className="animate-spin text-indigo-600 inline mr-2" size={18} /> Loading...
                   </td>
                 </tr>
               ) : wds.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
+                  <td colSpan={10} className="text-center py-8 text-slate-400">No withdrawals recorded.</td>
                 </tr>
               ) : (
                 wds.map((item, idx) => (
@@ -4317,6 +4363,25 @@ function AdminWithdrawals() {
                         day: '2-digit', month: '2-digit', year: 'numeric',
                         hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
                       })}
+                    </td>
+                    <td className="px-6 py-4 text-right whitespace-nowrap">
+                      {item.status === 'PENDING' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleProceedWithdrawal(item)}
+                          disabled={proceedingId === item.id}
+                          className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition cursor-pointer disabled:opacity-50"
+                        >
+                          {proceedingId === item.id ? (
+                            <RefreshCw className="animate-spin" size={12} />
+                          ) : (
+                            <Flag size={12} />
+                          )}
+                          <span>{proceedingId === item.id ? 'SENDING...' : 'PROCEED'}</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-slate-400">—</span>
+                      )}
                     </td>
                   </tr>
                 ))

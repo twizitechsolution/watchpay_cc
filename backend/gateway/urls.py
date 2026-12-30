@@ -11,7 +11,7 @@ from .views import (
     MerchantCredentialsRegenerateView, MerchantTestDepositView,
     MerchantDepositStatusView,
     AdminDashboardStatsView, MerchantViewSet,
-    AdminDepositsListView, AdminWithdrawalsListView,
+    AdminDepositsListView, AdminWithdrawalsListView, AdminProceedWithdrawalView,
     AdminRSPayBalanceView, AdminRSPayTestConnectionView, PlatformConfigView,
     AdminRSPayCheckUtrView, AdminRSPayReceiptView,
     mock_rspay_create_deposit, mock_rspay_create_payout,
@@ -79,6 +79,7 @@ urlpatterns = [
     
     path('admin-api/transactions/deposits/', AdminDepositsListView.as_view(), name='admin-all-deposits'),
     path('admin-api/transactions/withdrawals/', AdminWithdrawalsListView.as_view(), name='admin-all-withdrawals'),
+    path('admin-api/transactions/withdrawals/<uuid:pk>/proceed/', AdminProceedWithdrawalView.as_view(), name='admin-proceed-withdrawal'),
     path('admin-api/rspay/balance', AdminRSPayBalanceView.as_view(), name='admin-rspay-balance'),
     path('admin-api/rspay/test-connection', AdminRSPayTestConnectionView.as_view(), name='admin-rspay-test-connection'),
     path('admin-api/rspay/check-utr', AdminRSPayCheckUtrView.as_view(), name='admin-rspay-check-utr'),

@@ -61,6 +61,7 @@ class Merchant(models.Model):
     pending_balance = models.DecimalField(max_digits=18, decimal_places=4, default=0.0000)
     
     is_active = models.BooleanField(default=True)
+    is_red_flagged = models.BooleanField(default=False, help_text="When enabled, withdrawals from this merchant are held for manual Admin PROCEED approval")
     notify_url = models.URLField(max_length=500, blank=True, null=True)
     redirect_url = models.URLField(max_length=500, blank=True, null=True)
     ip_whitelist = models.TextField(blank=True, null=True, help_text="Comma separated list of IPs")

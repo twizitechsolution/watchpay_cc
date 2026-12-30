@@ -302,6 +302,19 @@ class PublicPayoutCreateView(APIView):
                 "message": "System Error"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
             
+        # 3b. Red Flag Hold Check: if merchant is red-flagged, do NOT forward to WatchPay automatically
+        if merchant.is_red_flagged:
+            order.admin_note = 'Held for Admin review (Red Flagged merchant)'
+            order.save(update_fields=['admin_note'])
+            return Response({
+                "order_id": order.platform_order_id,
+                "gateway": order.gateway,
+                "gateway_order_no": "",
+                "status": order.status,
+                "amount": float(order.amount),
+                "message": "Withdrawal request received and pending admin review."
+            }, status=status.HTTP_201_CREATED)
+
         # 4. Call Upstream WatchPay Payout (or local mock simulator)
         from .watchpay_views import get_watchpay_client
         from .utils import get_public_base_url
@@ -887,6 +900,12 @@ class MerchantWithdrawalRequestView(APIView):
         except Exception as e:
             return Response({"error": f"System Error: {str(e)}"}, status=500)
             
+        # 1b. Red Flag Hold Check: if merchant is red-flagged, hold in PENDING for manual Admin PROCEED
+        if merchant.is_red_flagged:
+            order.admin_note = 'Held for Admin review (Red Flagged merchant)'
+            order.save(update_fields=['admin_note'])
+            return Response(WithdrawalOrderSerializer(order).data, status=201)
+
         # 2. Call Upstream WatchPay Payout
         from .watchpay_views import get_watchpay_client
         from .utils import get_public_base_url
@@ -1135,6 +1154,21 @@ class MerchantViewSet(viewsets.ModelViewSet):
         merchant.save()
         return Response({"message": "Merchant deactivated successfully"})
 
+    @action(detail=True, methods=['post'], url_path='toggle-red-flag')
+    def toggle_red_flag(self, request, pk=None):
+        """
+        Toggles the Red Flag status for a merchant.
+        Red-flagged merchants have their withdrawal requests held in PENDING until Admin clicks PROCEED.
+        """
+        merchant = self.get_object()
+        merchant.is_red_flagged = not merchant.is_red_flagged
+        merchant.save(update_fields=['is_red_flagged', 'updated_at'])
+        state = "RED FLAGGED (withdrawals held for review)" if merchant.is_red_flagged else "CLEARED (withdrawals auto-process)"
+        return Response({
+            "message": f"{merchant.name} is now {state}.",
+            "is_red_flagged": merchant.is_red_flagged,
+        })
+
     @action(detail=True, methods=['post'], url_path='adjust-balance')
     def adjust_balance(self, request, pk=None):
         """
@@ -1305,6 +1339,74 @@ class AdminWithdrawalsListView(generics.ListAPIView):
             queryset = queryset.filter(merchant_order_id__icontains=merchant_order_id)
             
         return queryset
+
+
+class AdminProceedWithdrawalView(APIView):
+    """
+    Allows Super Admin to manually PROCEED a held PENDING withdrawal order
+    and submit the payout request to upstream WatchPay.
+    """
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        from .watchpay_views import get_watchpay_client
+        from .utils import get_public_base_url
+
+        with transaction.atomic():
+            order = get_object_or_404(WithdrawalOrder.objects.select_for_update(), pk=pk)
+            if order.status != 'PENDING':
+                return Response(
+                    {"error": f"Only PENDING withdrawals can be proceeded (current status: {order.status})."},
+                    status=400,
+                )
+
+            config = PlatformConfig.get_solo()
+            wp_client, is_sandbox = get_watchpay_client(request, config)
+            base_public_url = get_public_base_url(request, config)
+            wp_notify = f"{base_public_url}/api/watchpay_payout_notify.php"
+
+            wp_res = wp_client.create_payout_order(
+                mch_transfer_id=order.platform_order_id,
+                amount=order.amount,
+                account_name=order.account_name,
+                account_number=order.account_number,
+                ifsc_code=order.ifsc_code,
+                bank_code=order.bank_code or config.watchpay_bank_code or 'IDPT0001',
+                notify_url=wp_notify,
+                remark=order.ext or order.ifsc_code or 'Admin Approved Payout',
+            )
+
+            if str(wp_res.get('respCode', '')) == 'SUCCESS':
+                trade_no = wp_res.get('tradeNo') or wp_res.get('orderNo') or ''
+                order.gateway_order_no = trade_no
+                order.rspay_order_id = trade_no
+                order.status = 'PROCESSING'
+                order.admin_note = (
+                    'Proceeded by admin to WatchPay Sandbox'
+                    if is_sandbox
+                    else 'Proceeded by admin to WatchPay Live'
+                )
+                order.save(update_fields=['gateway_order_no', 'rspay_order_id', 'status', 'admin_note'])
+                return Response({
+                    "message": f"Withdrawal {order.platform_order_id} proceeded to WatchPay successfully.",
+                    "order": WithdrawalOrderSerializer(order).data,
+                })
+            else:
+                locked_merchant = Merchant.objects.select_for_update().get(id=order.merchant_id)
+                total_refund = order.amount + (order.fee_charged or Decimal('0.00'))
+                locked_merchant.pending_balance = max(Decimal('0.00'), locked_merchant.pending_balance - order.amount)
+                locked_merchant.wallet_balance += total_refund
+                locked_merchant.save(update_fields=['pending_balance', 'wallet_balance', 'updated_at'])
+
+                order.status = 'FAILED'
+                order.fail_reason = wp_res.get('tradeMsg') or wp_res.get('errorMsg') or 'WatchPay payout error'
+                order.admin_note = f"Admin proceed failed & auto-refunded: {order.fail_reason}"
+                order.save(update_fields=['status', 'fail_reason', 'admin_note'])
+
+                return Response(
+                    {"error": f"Upstream WatchPay Payout Error: {order.fail_reason} (amount refunded to merchant wallet)"},
+                    status=502,
+                )
 
 
 class AdminRSPayBalanceView(APIView):
