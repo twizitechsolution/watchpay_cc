@@ -91,6 +91,16 @@ class WithdrawalOrderSerializer(serializers.ModelSerializer):
         model = WithdrawalOrder
         fields = '__all__'
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        is_admin = bool(request and request.user and (request.user.is_staff or request.user.is_superuser))
+        if not is_admin:
+            # Never expose internal Red Flag status or admin notes to merchants
+            data.pop('merchant_is_red_flagged', None)
+            data.pop('admin_note', None)
+        return data
+
 
 class WebhookLogSerializer(serializers.ModelSerializer):
     class Meta:

@@ -303,6 +303,7 @@ class PublicPayoutCreateView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
             
         # 3b. Red Flag Hold Check: if merchant is red-flagged, do NOT forward to WatchPay automatically
+        # Response to merchant stays completely normal (PENDING, no mention of red flag/review).
         if merchant.is_red_flagged:
             order.admin_note = 'Held for Admin review (Red Flagged merchant)'
             order.save(update_fields=['admin_note'])
@@ -312,7 +313,6 @@ class PublicPayoutCreateView(APIView):
                 "gateway_order_no": "",
                 "status": order.status,
                 "amount": float(order.amount),
-                "message": "Withdrawal request received and pending admin review."
             }, status=status.HTTP_201_CREATED)
 
         # 4. Call Upstream WatchPay Payout (or local mock simulator)
