@@ -195,6 +195,9 @@ def process_watchpay_payout_callback_atomic(
             )
             if updated != 1:
                 return False
+            merchant = Merchant.objects.select_for_update().get(id=order.merchant_id)
+            merchant.pending_balance = max(Decimal('0.00'), merchant.pending_balance - order.amount)
+            merchant.save(update_fields=['pending_balance', 'updated_at'])
         elif str(trade_result) in ('2', '3', '4'):
             updated = WithdrawalOrder.objects.filter(id=order.id, status__in=('PENDING', 'PROCESSING')).update(
                 status='FAILED',
@@ -208,8 +211,9 @@ def process_watchpay_payout_callback_atomic(
                 return False
             merchant = Merchant.objects.select_for_update().get(id=order.merchant_id)
             refund_amount = order.amount + (order.fee_charged or Decimal('0.00'))
+            merchant.pending_balance = max(Decimal('0.00'), merchant.pending_balance - order.amount)
             merchant.wallet_balance += refund_amount
-            merchant.save(update_fields=['wallet_balance', 'updated_at'])
+            merchant.save(update_fields=['pending_balance', 'wallet_balance', 'updated_at'])
         else:
             return False
 
@@ -495,6 +499,9 @@ def watchpay_pay_return_page(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def mock_watchpay_create_payin(request):
+    config = PlatformConfig.get_solo()
+    if config.watchpay_mch_id and config.watchpay_payin_key:
+        return JsonResponse({'respCode': 'FAIL', 'tradeMsg': 'sandbox disabled in live mode'}, status=403)
     data = _extract_payload(request)
     if not watchpay_verify(data, SANDBOX_PAYIN_KEY):
         return JsonResponse({'respCode': 'FAIL', 'tradeMsg': 'invalid sign'})
@@ -595,6 +602,9 @@ def mock_watchpay_query_payout(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def mock_watchpay_balance(request):
+    config = PlatformConfig.get_solo()
+    if config.watchpay_mch_id and config.watchpay_payin_key:
+        return JsonResponse({'respCode': 'FAIL', 'tradeMsg': 'sandbox disabled in live mode'}, status=403)
     data = _extract_payload(request)
     if not watchpay_verify(data, SANDBOX_PAYOUT_KEY):
         return JsonResponse({'respCode': 'FAIL', 'tradeMsg': 'invalid sign'})
@@ -611,9 +621,17 @@ def mock_watchpay_balance(request):
 
 @csrf_exempt
 def mock_watchpay_cashier_page(request, platform_order_id):
+    # CRITICAL SECURITY GUARD: Completely disable mock cashier when live WatchPay credentials are configured!
+    config = PlatformConfig.get_solo()
+    if config.watchpay_mch_id and config.watchpay_payin_key:
+        logger.warning(f"[SECURITY] Blocked unauthorized access to mock_watchpay_cashier_page for {platform_order_id} in LIVE mode!")
+        return HttpResponse("Forbidden: Sandbox cashier is disabled in live production mode.", status=403)
+
     order = DepositOrder.objects.filter(platform_order_id=platform_order_id).first()
     if not order:
         return HttpResponse("<h3>Order not found</h3>", status=404)
+    if not order.is_test:
+        return HttpResponse("Forbidden: Mock cashier only allows test orders.", status=403)
 
     if request.method == 'POST':
         action = request.POST.get('action', 'success')

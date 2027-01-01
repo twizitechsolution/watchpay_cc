@@ -508,12 +508,19 @@ def rspay_deposit_webhook(request):
         payload=payload
     )
     
-    # 2. Verify Upstream Signature
+    # 2. STRICT Upstream Signature Verification (NEVER bypass!)
     config = PlatformConfig.get_solo()
-    secret = config.rspay_secret_key or "MOCK_SECRET_KEY"
-    
+    secret = config.rspay_secret_key
+    if not secret:
+        log.response_sent = "HTTP 403: Legacy RSPay webhook disabled (no RSPay credentials configured)"
+        log.save()
+        return HttpResponse("disabled", status=403, content_type="text/plain")
+
     if not verify_request_signature(payload, secret):
-        logger.warning(f"[WARNING] RSPay Deposit Webhook signature mismatch! Bypassing signature verification as requested for lenient integration testing. Payload: {payload}")
+        logger.warning(f"[SECURITY] Blocked forged RSPay Deposit Webhook! Payload: {payload}")
+        log.response_sent = "HTTP 400: invalid sign"
+        log.save()
+        return HttpResponse("invalid sign", status=400, content_type="text/plain")
         
     try:
         res_str = process_deposit_callback_data(payload)
@@ -551,12 +558,19 @@ def rspay_payout_webhook(request):
         payload=payload
     )
     
-    # 2. Verify Upstream Signature
+    # 2. STRICT Upstream Signature Verification (NEVER bypass!)
     config = PlatformConfig.get_solo()
-    secret = config.rspay_secret_key or "MOCK_SECRET_KEY"
-    
+    secret = config.rspay_secret_key
+    if not secret:
+        log.response_sent = "HTTP 403: Legacy RSPay payout webhook disabled (no RSPay credentials configured)"
+        log.save()
+        return HttpResponse("disabled", status=403, content_type="text/plain")
+
     if not verify_request_signature(payload, secret):
-        logger.warning(f"[WARNING] RSPay Payout Webhook signature mismatch! Bypassing signature verification as requested for lenient integration testing. Payload: {payload}")
+        logger.warning(f"[SECURITY] Blocked forged RSPay Payout Webhook! Payload: {payload}")
+        log.response_sent = "HTTP 400: invalid sign"
+        log.save()
+        return HttpResponse("invalid sign", status=400, content_type="text/plain")
         
     platform_order_id = payload.get('merchantOrderId')
     state = int(payload.get('state', 1))
@@ -874,10 +888,14 @@ class MerchantWithdrawalRequestView(APIView):
         merchant_order_id = f"WD_{int(timezone.now().timestamp() * 1000)}"
         platform_order_id = f"WINPEY_W{uuid.uuid4().hex[:12].upper()}"
         
-        # 1. DB Lock & Balance deduct
+        # 1. DB Lock, Atomic Balance Check & Balance Deduct (prevents race-condition double spend!)
         try:
             with transaction.atomic():
                 locked_merchant = Merchant.objects.select_for_update().get(id=merchant.id)
+                if not locked_merchant.is_active:
+                    return Response({"error": "Your merchant account is deactivated"}, status=403)
+                if locked_merchant.wallet_balance < total_deducted:
+                    return Response({"error": f"Insufficient balance to cover withdrawal and transaction fee. Required: {total_deducted} INR (including {fee_charged} INR fee)."}, status=400)
                 locked_merchant.wallet_balance -= total_deducted
                 locked_merchant.pending_balance += amount
                 locked_merchant.save()
